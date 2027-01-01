@@ -66,18 +66,34 @@ npm install
 npm test
 ```
 
-The suite uses Node's built-in test runner, so there is nothing to install beyond
-the server's own dependencies. It covers two layers:
+```bash
+cd client
+npm install
+npm test
+```
+
+Both suites use Node's built-in test runner, so there is nothing to install
+beyond each half's own dependencies. They cover four layers:
 
 - `server/test/schema.test.js` — the rules engine directly: dealing, seating and
   host handover, concealed views, and winning hands.
 - `server/test/game.test.js` — the socket protocol end to end, by starting the
   real server in-process and driving it with actual clients: joining, seating,
   starting, auto-play for absent players, reclaiming a seat, and host transfer.
+- `server/test/regressions.test.js` — one test per bug that has been fixed,
+  naming the commit that decided the rule, so a rule is traceable to when it was
+  settled rather than rediscovered.
+- `client/test/` — the plain-JS half of the client: which claims a seat holds on
+  a discard (`handler.test.js`) and the wildcard prompts (`wildcards.test.js`).
+  Svelte components are not reachable from the test runner; the build covers
+  those by compiling them.
 
-Both run in CI on every push and pull request, along with a full client build
-(which compiles every Svelte component and so catches broken templates). The
-release workflow depends on that job, so a failing test blocks the deploy.
+The client tests import the rules engine through `client/src/lib`, so the shared
+modules have to be in place first — see the note below about symlinks.
+
+All of it runs in CI on every push and pull request, along with a full client
+build (which compiles every Svelte component and so catches broken templates).
+The release workflow depends on that job, so a failing test blocks the deploy.
 
 Note that `client/src/lib` and `client/src/socket` are symlinks into `server/`.
 Windows checkouts with `core.symlinks=false` materialise them as plain text
