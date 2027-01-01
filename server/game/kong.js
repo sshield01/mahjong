@@ -12,14 +12,14 @@ export default async function kong(socket, schema, { mode, tile }) {
   } else if (mode === "concealed") {
     const [message, reveal] = schema.concealedKong(socket.name, tile);
     socket.broadcast(message);
-    socket.send(message.subject, {
+    socket.notify(message.subject, {
       ...message.body,
       reveal: [...message.body.reveal, reveal],
     });
   } else if (mode === "augmented") {
     const [message, reveal] = schema.augmentedKong(socket.name, tile);
     socket.broadcast(message);
-    socket.send(message.subject, {
+    socket.notify(message.subject, {
       ...message.body,
       reveal: [...message.body.reveal, reveal],
     });

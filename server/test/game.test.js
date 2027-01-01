@@ -379,6 +379,36 @@ describe("what the other seats are told", () => {
     );
   });
 
+  // What the server hands one player alone -- the tile they just drew, their own
+  // view of a new board -- went out through `send`, which installs an
+  // acknowledgement callback. The client has never acknowledged anything, so
+  // socket.io kept every one of them in `socket.acks` until that connection
+  // closed: one per draw, for as long as the table sat there.
+  test("telling one player something leaves nothing waiting for a reply", async () => {
+    const room = uniqueRoom();
+    const { a, b, aStart } = await startedTable(room, ["Acka", "Ackb"]);
+
+    const held = () =>
+      [...server.io.sockets.sockets.values()].reduce(
+        (total, socket) => total + socket.acks.size,
+        0,
+      );
+
+    assert.equal(held(), 0, "sanity: nothing outstanding before the hand moves");
+
+    // A discard and a draw: `votes.js` hands the drawn tile to its owner alone,
+    // which is the call that used to leave a callback behind.
+    await send(a, "discard", { tile: discardableTile(aStart, "Ton") });
+    await send(b, "draw");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(
+      held(),
+      0,
+      "a draw is something the player is told, not asked -- nothing is retained",
+    );
+  });
+
   test("somebody reconnecting is announced to the room", async () => {
     const room = uniqueRoom();
     const a = await client();

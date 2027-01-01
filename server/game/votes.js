@@ -56,7 +56,7 @@ export function handle(socket, schema, votes) {
       // tile and the table would sit waiting for a discard that never comes.
       if (winnerSocket && winnerSocket.raw.connected && !isAbsent(winnerName)) {
         winnerSocket.broadcast(message);
-        winnerSocket.send(message.subject, { ...message.body, reveal });
+        winnerSocket.notify(message.subject, { ...message.body, reveal });
       } else {
         socket.emit(message);
         autoPlayAfterDraw(socket, schema);
@@ -78,7 +78,7 @@ export function handle(socket, schema, votes) {
       const winnerSocket = sockets.get(schema[winner].name);
       if (winnerSocket && winnerSocket.raw.connected) {
         winnerSocket.broadcast(message);
-        winnerSocket.send(message.subject, {
+        winnerSocket.notify(message.subject, {
           ...message.body,
           reveal: [...message.body.reveal, reveal],
         });

@@ -48,8 +48,25 @@ export default class AsyncSocket {
     });
   }
 
-  async sendNoReply(message) {
-    this.raw.send(message);
+  // Something the other end is told, not asked.
+  //
+  // `send` above takes an acknowledgement callback, which is right for the
+  // direction it was written for: the client asks the server to do something
+  // and waits to hear whether it worked. Going the other way there is nothing
+  // to wait for -- a draw, a kong, a fresh view of the board are all statements
+  // -- but every one of them went through `send` anyway, so socket.io held a
+  // callback in `socket.acks` for a reply the client has never once sent. It is
+  // cleared when that socket disconnects and not before, so an evening at one
+  // table accumulated one per draw.
+  //
+  // The sharper half is that the promise `send` returns never settles either.
+  // Nothing awaited it, so nothing hung; the first call site to try would have,
+  // with no error to explain it.
+  //
+  // (This replaces a `sendNoReply` that took a whole Message and was called
+  // from nowhere -- the no-ack path existed the whole time and went unused.)
+  notify(subject, body) {
+    this.raw.send({ subject, body });
   }
 
   // `socket.send(x)` is shorthand for `socket.emit("message", x)`, and that

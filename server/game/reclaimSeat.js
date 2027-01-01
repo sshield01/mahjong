@@ -51,7 +51,7 @@ export default async function reclaimSeat(socket, schema, { name }) {
   transferHostIfAway(socket, schema);
   // Hand them the seat's full private view -- their tiles, which as a spectator
   // they were never sent. The client treats "start" as "replace your world".
-  socket.send("start", Schema.concealed(schema, desired));
+  socket.notify("start", Schema.concealed(schema, desired));
 
   // They may be walking back into a hand that was parked with every seat away.
   resumeAutoPlay(socket, schema);

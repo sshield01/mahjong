@@ -33,7 +33,7 @@ export default function playFinalRound(socket, schema) {
     const owner = sockets.get(schema[position].name);
     if (owner && owner.raw.connected) {
       owner.broadcast(message);
-      owner.send(message.subject, { ...message.body, reveal });
+      owner.notify(message.subject, { ...message.body, reveal });
     } else {
       socket.emit(message);
     }

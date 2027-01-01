@@ -20,6 +20,10 @@ export async function startServer() {
   return {
     url: `http://127.0.0.1:${port}`,
     stateDirectory,
+    // Exposed so a test can look at what the server is holding per connection --
+    // `socket.acks` in particular, which is where an unanswered acknowledgement
+    // callback sits until the socket goes away.
+    io,
     async close() {
       io.close();
       await new Promise((resolve) => server.close(resolve));

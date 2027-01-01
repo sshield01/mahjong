@@ -17,7 +17,7 @@ export default async function returnSeat(socket, schema) {
   // Tiles drawn on their behalf while away were never revealed to them, so their
   // local view has holes in it. Hand back a fresh private view rather than trying
   // to replay what they missed.
-  socket.send("start", Schema.concealed(schema, socket.name));
+  socket.notify("start", Schema.concealed(schema, socket.name));
 
   // The hand may have been parked because every seat was away when this player's
   // turn came round. They are back now, so look at it again.

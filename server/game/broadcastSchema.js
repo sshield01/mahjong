@@ -18,7 +18,7 @@ export default function broadcastSchema(schema, { spectatorsOnly = false, subjec
       const target = sockets.get(name);
       // A seated player can be disconnected mid-lobby; their socket is already
       // gone from the registry, so skip rather than throwing on `undefined.send`.
-      if (target) target.send(subject, Schema.concealed(schema, name));
+      if (target) target.notify(subject, Schema.concealed(schema, name));
     }
   }
 
@@ -27,6 +27,6 @@ export default function broadcastSchema(schema, { spectatorsOnly = false, subjec
   for (const [viewerName, viewerSocket] of sockets) {
     if (seated.has(viewerName)) continue;
     if (viewerSocket.game !== schema.name) continue;
-    viewerSocket.send(subject, Schema.concealed(schema, viewerName));
+    viewerSocket.notify(subject, Schema.concealed(schema, viewerName));
   }
 }
