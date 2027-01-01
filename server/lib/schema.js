@@ -795,22 +795,36 @@ export default class Schema {
     this.turn = position;
     delete this.discarded;
 
-    const winner = this[position].name;
-    if (!this.scores[winner]) this.scores[winner] = 0;
+    // `dealerSeat` finds nobody when every chair is empty or only reserved for
+    // the next hand, and then there is no seat to take the default win and none
+    // to pay it: the hand just ends. This used to read `.name` straight off an
+    // undefined seat, which threw from inside the 海底 round -- the one place
+    // that cannot field an exception, since it plays itself out to the end
+    // without waiting on anybody.
+    const dealer = position ? this[position] : undefined;
     let total = 0;
-    for (const wind of WINDS) {
-      if (!this[wind] || this[wind].waiting || wind === position) continue;
-      const loser = this[wind].name;
-      if (!this.scores[loser]) this.scores[loser] = 0;
-      this.scores[loser] -= WASH_OUT_POINTS;
-      total += WASH_OUT_POINTS;
+    if (dealer) {
+      const winner = dealer.name;
+      if (!this.scores[winner]) this.scores[winner] = 0;
+      for (const wind of WINDS) {
+        if (!this[wind] || this[wind].waiting || wind === position) continue;
+        const loser = this[wind].name;
+        if (!this.scores[loser]) this.scores[loser] = 0;
+        this.scores[loser] -= WASH_OUT_POINTS;
+        total += WASH_OUT_POINTS;
+      }
+      this.scores[winner] += total;
     }
-    this.scores[winner] += total;
 
     // 黄庄 has no hand to lay out, so there is nothing to itemise. The scoreboard
     // prints its own flat two-a-head summary for this ending; the empty shape is
     // here so `breakdown` is always present once a hand has finished.
-    this.breakdown = { lines: [], losers: [], winnerTotal: total, dealer: winner };
+    this.breakdown = {
+      lines: [],
+      losers: [],
+      winnerTotal: total,
+      dealer: dealer && dealer.name,
+    };
 
     return new Message("win", {
       position,

@@ -233,6 +233,33 @@ describe("the 海底 round", () => {
     assert.deepEqual(schema.scores, { B: 2, C: -2 });
   });
 
+  // With no dealer at all -- every chair empty or only reserved for the next
+  // hand -- there is nobody to take the default win and nobody to pay it. This
+  // read `.name` off an undefined seat, and threw from inside the 海底 round,
+  // which is the one place that cannot field an exception: it plays itself out
+  // to the end in one go rather than waiting on anybody.
+  test("黄庄 with nobody dealt in ends the hand instead of throwing", () => {
+    const { schema, seat } = table();
+    seat("Ton", "Late", { up: [] }).waiting = true;
+    schema.started = true;
+
+    let message;
+    assert.doesNotThrow(() => {
+      message = schema.washOut();
+    });
+
+    assert.equal(message.subject, "win");
+    assert.equal(message.body.washedOut, true);
+    assert.equal(message.body.position, undefined, "no seat took it");
+    assert.equal(schema.completed, true, "the hand is still finished");
+    assert.deepEqual(schema.scores, {}, "and nobody was charged for it");
+    assert.deepEqual(
+      schema.breakdown,
+      { lines: [], losers: [], winnerTotal: 0, dealer: undefined },
+      "the breakdown is present and empty, as it is for any 黄庄",
+    );
+  });
+
   // What the table marks up as the wall runs down: which tiles the 海底 round
   // will come from, and how many ordinary draws are left before it.
   test("lastLap names the tiles just short of the dead wall, and counts down", () => {
