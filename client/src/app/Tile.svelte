@@ -359,18 +359,61 @@
 
   let position;
   $: position = (tableAngle, actionable, drawable, calcPosition($store));
+
+  // One tile is one control, not six. The six faces exist because the tile is a
+  // box in 3D, and each carries the click because only a face can be hit: the
+  // wrapper is `pointer-events: none` on purpose, since it is a flat div that
+  // would otherwise sit in front of every tile behind it and swallow their
+  // clicks. So the mouse has to go on the faces.
+  //
+  // Focus does not work that way, though -- it has nothing to do with
+  // pointer-events -- so the keyboard can have what it should have had all
+  // along: the wrapper as a single labelled button, reachable by Tab and taken
+  // with Enter or Space. The faces are marked presentational, which is what
+  // they are once the wrapper carries the semantics.
+  //
+  // Only a tile you can actually act on takes a tab stop. There are 136 of them
+  // on the table and tabbing through the wall to reach your hand would be worse
+  // than no keyboard support at all.
+  const SUIT_NAME = { Pin: '筒', Sou: '索', Man: '万' };
+  const HONOUR_NAME = {
+    Ton: '东风', Nan: '南风', Shaa: '西风', Pei: '北风',
+    Chun: '红中', Haku: '白板', Hatsu: '发财',
+  };
+  $: label = !tile
+    ? '暗牌'
+    : typeof tile.value === 'number'
+      ? `${tile.value}${SUIT_NAME[tile.suit] || ''}`
+      : HONOUR_NAME[tile.value] || '牌';
+
+  function onKey(event) {
+    if (!clickable) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      dispatch('click', { tile, index });
+    }
+  }
 </script>
 
 <div class="selection {selected ? 'selected' : ''} {drawable ? 'drawable' : ''}">
-  <div class="tile {isWildcard ? 'wildcard' : ''} {actionable ? 'actionable' : ''} {drawable ? 'drawable' : ''} {final ? 'final' : ''} {plain ? 'plain' : ''} {melded ? 'melded' : ''}" style={position}>
-    <div class="top {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })} />
-    <div class="bottom {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })} />
-    <div class="left {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })} />
-    <div class="right {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })} />
-    <div class="front {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })}>
+  <div
+    class="tile {isWildcard ? 'wildcard' : ''} {actionable ? 'actionable' : ''} {drawable ? 'drawable' : ''} {final ? 'final' : ''} {plain ? 'plain' : ''} {melded ? 'melded' : ''}"
+    style={position}
+    role="button"
+    tabindex={clickable ? 0 : -1}
+    aria-label={label}
+    aria-pressed={selected}
+    aria-disabled={!clickable}
+    on:keydown={onKey}
+  >
+    <div class="top {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })} />
+    <div class="bottom {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })} />
+    <div class="left {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })} />
+    <div class="right {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })} />
+    <div class="front {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })}>
       <div class="image" style={frontStyle} />
     </div>
-    <div class="back {clickable ? 'clickable' : ''}" on:click={() => clickable && dispatch('click', { tile, index })} />
+    <div class="back {clickable ? 'clickable' : ''}" role="presentation" on:click={() => clickable && dispatch('click', { tile, index })} />
   </div>
 </div>
 

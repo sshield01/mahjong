@@ -125,6 +125,15 @@
     else if (event.key === 'Escape') closePrompt();
   }
 
+  // Escape reached the seat prompt only through the name box it was bound to,
+  // and never reached the manage dialog at all -- that one had no keyboard way
+  // out. On the window it closes whichever is open, from wherever focus is.
+  function onWindowKey(event) {
+    if (event.key !== 'Escape') return;
+    if (pending) closePrompt();
+    else if (managing) closeManage();
+  }
+
   // The one predicate behind both the click and its keyboard twin, so a seat you
   // can tap open you can also reach by Tab and open with Enter/Space.
   $: canOpen = (position) =>
@@ -139,16 +148,25 @@
   }
 </script>
 
+<svelte:window on:keydown={onWindowKey} />
+
 <!-- `order` arrives as [across, right, left, near] relative to the viewer, so the
      seats sit where those players actually are around the table. -->
 <div class="seats">
   {#each order as position, i}
+    <!-- The role is fixed and the disabling is said separately, rather than
+         both being conditional. A seat is the same kind of thing whether or not
+         you may open it, and a role that appears and disappears cannot be read
+         statically: `tabindex` on a seat you could not open looked like a tab
+         stop on something with no role at all. Now a seat you cannot open is a
+         button that says it is disabled, and takes no tab stop. -->
     <div
       class="seat {['across', 'right', 'left', 'near'][i]}
              {$store[position] ? 'taken' : 'empty'}
              {canOpen(position) ? 'open' : ''}"
-      role={canOpen(position) ? 'button' : undefined}
-      tabindex={canOpen(position) ? 0 : undefined}
+      role="button"
+      aria-disabled={!canOpen(position)}
+      tabindex={canOpen(position) ? 0 : -1}
       on:click={() => canOpen(position) && openSeat(position)}
       on:keydown={(e) => onSeatKey(e, position)}
     >
@@ -191,9 +209,12 @@
 {/if}
 
 {#if pending}
-  <div class="mj-backdrop" on:click={closePrompt}></div>
+  <div class="mj-backdrop" role="presentation" on:click={closePrompt}></div>
   <div class="mj-card">
     <div class="mj-title">坐 {CHARACTER[pending]} 位</div>
+    <!-- svelte-ignore a11y_autofocus -->
+    <!-- Deliberate: the dialog has just opened because the player chose a seat,
+         and typing a name is the only thing it is for. -->
     <input
       class="mj-input"
       placeholder="你的名字"
@@ -215,7 +236,7 @@
 {/if}
 
 {#if managing}
-  <div class="mj-backdrop" on:click={closeManage}></div>
+  <div class="mj-backdrop" role="presentation" on:click={closeManage}></div>
   <div class="mj-card">
     <div class="mj-title">{CHARACTER[managing]} 位 · {$store[managing].name}</div>
     <div class="mj-body">这位玩家已断线</div>

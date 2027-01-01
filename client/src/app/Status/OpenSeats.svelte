@@ -59,7 +59,18 @@
     if (event.key === 'Enter') sit();
     else if (event.key === 'Escape') close();
   }
+
+  // Escape closed this only while the name box had focus, because that is the
+  // one element the handler was attached to. Click the backdrop or tab to a
+  // button and the key stopped working, with nothing to say why. On the window
+  // it closes the dialog from wherever focus happens to be -- which is how
+  // ConfirmDialog has always done it.
+  function onWindowKey(event) {
+    if (pending && event.key === 'Escape') close();
+  }
 </script>
+
+<svelte:window on:keydown={onWindowKey} />
 
 {#if openSeats.length > 0}
   <div class="banner">
@@ -73,10 +84,13 @@
 {/if}
 
 {#if pending}
-  <div class="mj-backdrop" on:click={close}></div>
+  <div class="mj-backdrop" role="presentation" on:click={close}></div>
   <div class="mj-card">
     <div class="mj-title">坐 {CHARACTER[pending]} 位</div>
     <div class="mj-note">本局已开始，下一局入座</div>
+    <!-- svelte-ignore a11y_autofocus -->
+    <!-- Deliberate: this dialog exists to be typed into, and it has just opened
+         in response to the player choosing a seat. Focus belongs in it. -->
     <input
       class="mj-input"
       placeholder="你的名字"

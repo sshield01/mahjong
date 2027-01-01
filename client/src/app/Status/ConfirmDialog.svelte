@@ -15,7 +15,14 @@
 <svelte:window on:keydown={onKey} />
 
 {#if $pendingConfirm}
-  <div class="mj-backdrop" on:click={() => $pendingConfirm.answer(false)}></div>
+  <!-- Clicking away is a convenience for the mouse, not the way out: Escape is
+       handled on the window above and 取消 is a real button. Presentational, so
+       the backdrop is not announced as something to operate. -->
+  <div
+    class="mj-backdrop"
+    role="presentation"
+    on:click={() => $pendingConfirm.answer(false)}
+  ></div>
   <div class="mj-card">
     <div class="mj-body">{$pendingConfirm.message}</div>
     <div class="mj-buttons">

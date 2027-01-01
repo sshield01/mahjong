@@ -26,6 +26,13 @@
     error = null;
   }
 
+  // This dialog had no keyboard way out at all -- no Escape anywhere, and the
+  // only dismissal was clicking the backdrop or finding 取消. Every other
+  // dialog in the app closes on Escape; this one was simply missed.
+  function onWindowKey(event) {
+    if (pending && event.key === 'Escape') close();
+  }
+
   async function reclaim() {
     if (!pending || busy) return;
     busy = true;
@@ -57,8 +64,10 @@
   </div>
 {/if}
 
+<svelte:window on:keydown={onWindowKey} />
+
 {#if pending}
-  <div class="mj-backdrop" on:click={close}></div>
+  <div class="mj-backdrop" role="presentation" on:click={close}></div>
   <div class="mj-card">
     <div class="mj-title">回到 {CHARACTER[pending.position]} 位</div>
     <div class="mj-body">你是 <strong>{pending.name}</strong> 吗？</div>
