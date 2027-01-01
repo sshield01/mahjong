@@ -789,8 +789,6 @@ export default class Schema {
       reveal: this.tiles,
       washedOut: true,
       kong: false,
-      allClear: false,
-      allFromOthers: false,
       scores: this.scores,
       breakdown: this.breakdown,
     });
@@ -1056,10 +1054,8 @@ export default class Schema {
       // stealing someone's kong to win is worth points, so we have to watch for it specifically
       this.source = "kong";
     }
-    const allClear = false;
-    const allFromOthers = this[position].down.length >= 4;
     this.updateScores(position);
-    return new Message("win", { position, eyes, reveal: this.tiles, kong, allClear, allFromOthers, scores: this.scores, breakdown: this.breakdown });
+    return new Message("win", { position, eyes, reveal: this.tiles, kong, scores: this.scores, breakdown: this.breakdown });
   }
 
   computeRoundScore(position) {
@@ -1415,11 +1411,9 @@ export default class Schema {
     if (kong) {
       this.source = "kong";
     }
-    const allClear = this[position].down.length === 0;
-    const allFromOthers = false;
     this.updateScores(position);
     return new Message("win", {
-      position, reveal: this.tiles, kong, allClear, allFromOthers,
+      position, reveal: this.tiles, kong,
       finalDraw: this.finalDraw,
       scores: this.scores,
       breakdown: this.breakdown,
