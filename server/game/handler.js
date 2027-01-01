@@ -46,6 +46,40 @@ function roomHistory(schemas) {
   return [schemas[0], schemas[schemas.length - 1]];
 }
 
+// A session token is minted for everyone who arrives, and nothing ever took one
+// out again: the only `sessions.delete` is on the reconnect path, and only for a
+// token whose room had already gone. So the map grew by one per visitor and kept
+// it for the life of the process -- the same leak the room files had before
+// `sweepRooms`, in memory rather than on disk.
+//
+// They expire on the same clock as the rooms, because a token that outlives its
+// room is no use: reconnecting with one fails on the room, not the token. `seen`
+// moves forward every time a token is used, so an active player's session never
+// goes stale underneath them.
+//
+// Tokens are credentials, so the log says how many went, never which.
+export function sweepSessions(
+  ttlMs = ROOM_TTL_HOURS * 60 * 60 * 1000,
+  now = Date.now(),
+) {
+  if (!(ttlMs > 0)) return [];
+  const cutoff = now - ttlMs;
+  const forgotten = [];
+  for (const [token, session] of sessions) {
+    if (session.seen > cutoff) continue;
+    sessions.delete(token);
+    forgotten.push(token);
+  }
+  if (forgotten.length) {
+    console.log(`Forgot ${forgotten.length} idle session(s).`);
+  }
+  return forgotten;
+}
+
+// How many sessions are being held, for the tests -- the map itself stays
+// private so nothing outside can reach a live token.
+export const sessionCount = () => sessions.size;
+
 // Rooms are written out when the last player leaves, and nothing removed them
 // again -- every room code anyone had ever opened stayed on disk for good. Age
 // is counted from the last write, which is the last time anybody was in there.
@@ -92,10 +126,12 @@ export default (io, stateDirectory) => {
 
   // Once at startup, then quietly in the background. Unreferenced so it never
   // holds the process open by itself.
-  const sweep = () =>
-    sweepRooms(stateDirectory, ROOM_TTL_HOURS * 60 * 60 * 1000, (room) =>
+  const sweep = () => {
+    sweepSessions(ROOM_TTL_HOURS * 60 * 60 * 1000);
+    return sweepRooms(stateDirectory, ROOM_TTL_HOURS * 60 * 60 * 1000, (room) =>
       games.has(room),
     );
+  };
   sweep();
   const sweeper = setInterval(sweep, SWEEP_EVERY);
   if (sweeper.unref) sweeper.unref();
@@ -168,6 +204,9 @@ export default (io, stateDirectory) => {
           continue;
         }
         const { name, room } = session;
+        // Using a token keeps it alive: the sweep counts from the last time
+        // anybody reconnected with it, not from when it was handed out.
+        session.seen = Date.now();
         if (sockets.has(name)) {
           const existing = sockets.get(name);
           if (!existing.raw.connected) {
@@ -239,7 +278,7 @@ export default (io, stateDirectory) => {
         // placeholder only has to be unique, since `sockets` is keyed by it.
         const name = `guest-${Crypto.randomBytes(8).toString("hex")}`;
         const token = Crypto.randomBytes(16).toString("hex");
-        sessions.set(token, { name, room });
+        sessions.set(token, { name, room, seen: Date.now() });
 
         socket.identify(name);
         sockets.set(name, socket);
@@ -347,7 +386,7 @@ export default (io, stateDirectory) => {
           // cleanup, `sockets` removal) keys off these, so they have to follow.
           if (socket.name !== name) {
             name = socket.name;
-            sessions.set(token, { name, room });
+            sessions.set(token, { name, room, seen: Date.now() });
           }
         }
       }

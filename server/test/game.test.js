@@ -11,7 +11,7 @@ import {
 } from "./helpers.js";
 import Schema, { eq } from "../lib/schema.js";
 import { markConnected } from "../game/autoplay.js";
-import { sweepRooms } from "../game/handler.js";
+import { sweepRooms, sweepSessions, sessionCount } from "../game/handler.js";
 import Fs from "fs";
 import Path from "path";
 
@@ -271,6 +271,40 @@ describe("what a room leaves behind", () => {
 
     assert.deepEqual(await sweepRooms(server.stateDirectory, 0), []);
     assert.equal(Fs.existsSync(stateFile(room)), true);
+  });
+
+  // A token was minted for every arrival and only ever removed on the reconnect
+  // path, and only when its room had already gone -- so the map grew by one per
+  // visitor and held it for the life of the process.
+  test("session tokens nobody has used for a while are forgotten", async () => {
+    const before = sessionCount();
+    const a = await client();
+    const { token } = await send(a, "location", { room: uniqueRoom() });
+    assert.equal(sessionCount(), before + 1, "arriving mints a token");
+
+    // Nothing has gone stale yet, so a sweep on the real clock leaves it be.
+    assert.ok(
+      !sweepSessions(24 * 60 * 60 * 1000).includes(token),
+      "a token just handed out is kept",
+    );
+
+    // The same sweep, reckoned from two days later. Asserted against this token
+    // rather than the size of the map, which every other test in this file also
+    // writes to.
+    assert.ok(
+      sweepSessions(24 * 60 * 60 * 1000, Date.now() + 2 * 24 * 60 * 60 * 1000)
+        .includes(token),
+      "an idle one is forgotten",
+    );
+  });
+
+  test("a ttl of zero turns session sweeping off too", async () => {
+    const a = await client();
+    const { token } = await send(a, "location", { room: uniqueRoom() });
+
+    const forgotten = sweepSessions(0, Date.now() + 365 * 24 * 60 * 60 * 1000);
+    assert.deepEqual(forgotten, [], "nothing is swept, however old");
+    assert.ok(sweepSessions(0).length === 0 && sessionCount() > 0, "and the token is still held");
   });
 });
 
