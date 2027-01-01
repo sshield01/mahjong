@@ -1,4 +1,4 @@
-import { WINDS, eq } from "../lib/schema.js";
+import Schema, { WINDS, eq } from "../lib/schema.js";
 import { castIgnoreForPlayer } from "./votes.js";
 import playFinalRound from "./finalRound.js";
 import sockets from "./sockets.js";
@@ -91,6 +91,31 @@ export function autoPlayAfterDraw(socket, schema) {
   if (schema.drawn === undefined) return;
   if (schema.completed) return;
   if (nobodyPresent(schema)) return;
+
+  // The tile just drawn may have finished the hand, and nothing asked. This
+  // went straight to `pickDiscard`, whose first move is to throw back whatever
+  // was drawn -- so a seat with nobody at it drew its winning tile and
+  // discarded it, every time, and played on with a hand that had already won.
+  //
+  // 自摸 is not a decision the way claiming a discard is. The hand is complete
+  // where it sits; declaring costs nothing and passing loses the hand outright,
+  // so there is no judgement here to leave to a player who is not at the table.
+  // (The 海底 round already does exactly this at the end of the wall -- it is
+  // only ordinary draws that never looked.)
+  //
+  // Wrapped because this runs from the disconnect path too, which has no
+  // message to fail and where an escaping throw has taken the process down
+  // before. `win` re-checks the same hand, so it should not refuse one
+  // `winningHand` has just accepted -- but "should not" is not a reason to let
+  // it end the server if it does.
+  if (Schema.winningHand(schema, player)) {
+    try {
+      socket.emit(schema.win(player.name));
+      return;
+    } catch (error) {
+      // Fall through and play on rather than leaving the hand wedged.
+    }
+  }
 
   const tile = pickDiscard(schema, position);
   if (tile === null) return;

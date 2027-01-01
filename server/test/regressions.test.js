@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import Schema, { eq, LAST_LAP_NOTICE } from "../lib/schema.js";
 import Vote, { handle } from "../game/votes.js";
 import playFinalRound from "../game/finalRound.js";
+import { autoPlayAfterDraw } from "../game/autoplay.js";
+import sockets from "../game/sockets.js";
 
 const W = (value) => ({ suit: "wind", value });
 const D = (value) => ({ suit: "dragon", value });
@@ -1005,6 +1007,89 @@ describe("scoring", () => {
       seat("Nan", "B", { up: [] });
       assert.ok(!labels(settle(schema, "front")).includes("碰碰胡"));
     });
+  });
+});
+
+describe("a seat nobody is at", () => {
+  // Auto-play drew for an absent seat and went straight to discarding, whose
+  // first move is to throw back whatever was drawn. So the one tile that
+  // finished the hand was the one guaranteed to be thrown away, and the seat
+  // played on having already won.
+  //
+  // Driven through `autoPlayAfterDraw` directly: it needs one seat with no
+  // socket behind it (absent) and one with, since auto-play deliberately stops
+  // altogether when every seat is away.
+  const present = (name) => {
+    sockets.set(name, { name, raw: { connected: true } });
+    return () => sockets.delete(name);
+  };
+
+  // Four triplets and a pair of 5s, which is a win however it is read.
+  const wonHand = () => [
+    T("Pin", 1), T("Pin", 1), T("Pin", 1),
+    T("Pin", 3), T("Pin", 3), T("Pin", 3),
+    T("Sou", 4), T("Sou", 4), T("Sou", 4),
+    T("Sou", 6), T("Sou", 6), T("Sou", 6),
+    T("Man", 5), T("Man", 5),
+  ];
+
+  function tableWithAbsentWinner(hand) {
+    const { schema, seat } = table();
+    seat("Ton", "Away", { up: hand });
+    seat("Nan", "Here", { up: [] });
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    // The seat has drawn and not yet discarded, which is when auto-play acts.
+    schema.drawn = schema.Ton.up[schema.Ton.up.length - 1];
+    schema.walls = [[], [], [], []];
+    schema.roll = [1, 1, 1];
+    return schema;
+  }
+
+  test("declares a hand the draw has already won", () => {
+    const cleanup = present("Here");
+    try {
+      const schema = tableWithAbsentWinner(wonHand());
+      const sent = [];
+      autoPlayAfterDraw({ emit: (m) => sent.push(m) }, schema);
+
+      assert.equal(schema.completed, true, "the hand is over");
+      assert.equal(schema.turn, "Ton", "and the absent seat is the one that won");
+      assert.ok(
+        sent.some((m) => m.subject === "win"),
+        "a win goes out to the table",
+      );
+      assert.ok(
+        !sent.some((m) => m.subject === "discard"),
+        "and the winning tile is not thrown away first",
+      );
+      assert.ok(schema.scores.Away > 0, "the winner is paid");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("still discards when the hand has not won", () => {
+    const cleanup = present("Here");
+    try {
+      // The same hand one tile short of itself: 6索 replaced by a stray 9筒.
+      const losing = wonHand();
+      losing[11] = T("Pin", 9);
+      const schema = tableWithAbsentWinner(losing);
+      const sent = [];
+      autoPlayAfterDraw({ emit: (m) => sent.push(m) }, schema);
+
+      assert.equal(schema.completed, false, "nothing to declare");
+      assert.ok(
+        sent.some((m) => m.subject === "discard"),
+        "so the seat plays on as it always did",
+      );
+    } finally {
+      cleanup();
+    }
   });
 });
 
