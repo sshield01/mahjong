@@ -2,7 +2,7 @@ import Koa from "koa";
 import KoaStatic from "koa-static";
 import Http from "http";
 import Router from "@koa/router";
-import IO from "socket.io";
+import { Server as IOServer } from "socket.io";
 import SocketHandler from "./game/handler.js";
 const { mahjong_port, mahjong_dist, mahjong_state } = process.env;
 
@@ -19,7 +19,10 @@ app.use(router.allowedMethods());
 
 const server = Http.createServer(app.callback());
 
-const io = IO(server);
+// socket.io 4 is a class: the callable `IO(server)` form is gone. The client is
+// served from this same origin by koa-static, so there is no cross-origin
+// request to configure and the v3 `origins()` setting has nothing to replace it.
+const io = new IOServer(server);
 io.on("connection", SocketHandler(io, mahjong_state));
 
 console.log(`Starting Mahjong on port ${mahjong_port}`);

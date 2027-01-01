@@ -353,6 +353,54 @@ describe("asking why a table is not moving", () => {
   });
 });
 
+// `broadcast` carries most of what the table sees -- a draw, a kong, somebody
+// arriving or leaving -- to every seat but the one that acted. It is also the
+// call that socket.io 4 broke quietly: `socket.to(room)` has `emit` and no
+// `send`, and the whole suite noticed only through one unrelated test about
+// carrying a player into the next game. Pin it where it actually lives.
+describe("what the other seats are told", () => {
+  test("a draw reaches the seat that did not take it", async () => {
+    const room = uniqueRoom();
+    const { a, b, aLog, aStart } = await startedTable(room, ["Bca", "Bcb"]);
+
+    // Ton discards; with two seats, Nan's vote settles the round and Nan draws.
+    // Nan's own copy of that draw goes out through `send` and says which tile it
+    // was; Ton's comes through `broadcast` and does not. It is Ton's we want.
+    aLog.clear();
+    await send(a, "discard", { tile: discardableTile(aStart, "Ton") });
+    await send(b, "draw");
+
+    const seen = await aLog.waitFor("draw");
+    assert.ok(seen, "the seat that did not draw still hears about it");
+    assert.equal(
+      seen.body.reveal,
+      undefined,
+      "and is not told what the tile was -- that only goes to the drawer",
+    );
+  });
+
+  test("somebody reconnecting is announced to the room", async () => {
+    const room = uniqueRoom();
+    const a = await client();
+    const b = await client();
+    await send(a, "location", { room });
+    const joined = await send(b, "location", { room });
+    await send(a, "takeSeat", { position: "Ton", name: "Bcc" });
+    await send(b, "takeSeat", { position: "Nan", name: "Bcd" });
+
+    const aLog = record(a);
+    b.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    // Back again with the same token: the room is told, by `broadcast`.
+    const c = await client();
+    await send(c, "reconnect", { token: joined.token });
+
+    const announced = await aLog.waitFor("playerConnected");
+    assert.equal(announced.body.name, "Bcd", "named to everyone still at the table");
+  });
+});
+
 describe("starting", () => {
   test("only the host may start, and only with enough players", async () => {
     const room = uniqueRoom();

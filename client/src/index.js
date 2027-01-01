@@ -1,9 +1,10 @@
 import { mount } from "svelte";
 import App from "./app/App.svelte";
-import IO from "socket.io-client";
+import { io as connect } from "socket.io-client";
 import AsyncSocket from "./socket/socket.js";
 
-const socket = new AsyncSocket(IO());
+// socket.io-client 4 has no default export; `io` is a named one.
+const socket = new AsyncSocket(connect());
 const app = mount(App, {
   target: document.querySelector("#root"),
   props: { socket },

@@ -52,12 +52,19 @@ export default class AsyncSocket {
     this.raw.send(message);
   }
 
+  // `socket.send(x)` is shorthand for `socket.emit("message", x)`, and that
+  // shorthand exists on a socket but not on what `.to(room)` returns: in
+  // socket.io 4 a BroadcastOperator has `emit` and no `send` at all. These two
+  // read `this.raw.to(...).send(...)` until the upgrade, which under v4 is a
+  // TypeError on a method that does not exist -- and between them they carry
+  // nearly every message the game sends, so the first discard would have ended
+  // the hand. Spelled out in full, they work on either version.
   broadcast(message) {
-    this.raw.to(this.game).send(message);
+    this.raw.to(this.game).emit("message", message);
   }
 
   emit(message) {
-    this.namespace.to(this.game).send(message);
+    this.namespace.to(this.game).emit("message", message);
   }
 
   identify(name) {

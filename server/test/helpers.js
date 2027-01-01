@@ -1,6 +1,6 @@
 import Http from "http";
-import IO from "socket.io";
-import IOClient from "socket.io-client";
+import { Server as IOServer } from "socket.io";
+import { io as IOClient } from "socket.io-client";
 import Fs from "fs";
 import Os from "os";
 import Path from "path";
@@ -11,7 +11,7 @@ import SocketHandler from "../game/handler.js";
 export async function startServer() {
   const stateDirectory = Fs.mkdtempSync(Path.join(Os.tmpdir(), "mahjong-test-"));
   const server = Http.createServer();
-  const io = IO(server);
+  const io = new IOServer(server);
   io.on("connection", SocketHandler(io, stateDirectory));
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -166,7 +166,13 @@
   socket.raw.on('disconnect', () => {
     if (state === PLAY) state = RECONNECTING;
   });
-  socket.raw.on('reconnect', () => {
+  // On the manager, not the socket. socket.io-client moved `reconnect` there in
+  // v3, and the socket still accepts a listener for it without complaint -- it
+  // simply never calls one. So this read as working while being the one thing
+  // that brings a blipped connection back, and the failure it leaves behind is
+  // the one described above: PLAY on screen, "Expected reconnect or location."
+  // for every message, nothing better to do than reload.
+  socket.raw.io.on('reconnect', () => {
     // Still choosing a table: re-handshaking here would invent a room and drop
     // us into it. Just fetch the list again.
     if (state === BROWSING) {
