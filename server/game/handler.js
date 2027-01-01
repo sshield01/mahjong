@@ -18,6 +18,24 @@ const sessions = new Map();
 export const ROOM_TTL_HOURS = Number(process.env.mahjong_room_ttl_hours || 24);
 const SWEEP_EVERY = 60 * 60 * 1000;
 
+// A room code is a filename. It arrives from the client -- `location` carries
+// whatever sits in the URL hash, which anyone can type -- and it was dropped
+// into `${stateDirectory}/${room}` unexamined, on both the read and the write
+// path. A name of `../secret` therefore reached outside the state directory:
+// loading it read the file and handed the client back the `JSON.parse` failure,
+// which quotes the first bytes of whatever it just read, and a started game
+// being written out on the way to disk landed wherever the name pointed.
+//
+// Rooms are generated as four characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`
+// and there is no field anywhere for typing one by hand, so nothing legitimate
+// is outside this set. Length is capped because the name also has to be a
+// filename on whatever host this runs on.
+export const VALID_ROOM = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function isValidRoom(room) {
+  return typeof room === "string" && VALID_ROOM.test(room);
+}
+
 // What of a room's history is worth writing down. Every 再来一局 appends another
 // whole game, and all of them used to be saved -- five rounds at one table came
 // to twice the bytes of one, and it kept growing all evening. Only two are ever
@@ -64,7 +82,13 @@ export async function sweepRooms(
 }
 
 export default (io, stateDirectory) => {
-  const filename = (name) => `${stateDirectory}/${name}`;
+  // The one place a room name becomes a path, so the check lives here rather
+  // than at each caller -- there is then no route to the filesystem that skips
+  // it, including any added later.
+  const filename = (name) => {
+    if (!isValidRoom(name)) throw new Error("That is not a valid room code.");
+    return `${stateDirectory}/${name}`;
+  };
 
   // Once at startup, then quietly in the background. Unreferenced so it never
   // holds the process open by itself.
@@ -189,13 +213,24 @@ export default (io, stateDirectory) => {
           message.fail("Required parameter `room` is missing.");
           continue;
         }
+        // Said plainly here as well as in `filename`, so someone who mistyped a
+        // room code is told what is wrong with it rather than being handed
+        // whatever the load happened to fail with.
+        if (!isValidRoom(room)) {
+          message.fail("That is not a valid room code.");
+          continue;
+        }
 
         let schemas, schema;
         try {
           schemas = await loadSchema(room);
           schema = schemas[schemas.length - 1];
         } catch (error) {
-          message.fail(error.message || String(error));
+          // Never the underlying error: this one reads a file, and a JSON parse
+          // failure quotes the bytes it choked on, which handed the contents of
+          // whatever was read straight back to the client.
+          console.error(`Could not load room ${room}:`, error);
+          message.fail("That room could not be opened.");
           continue;
         }
 

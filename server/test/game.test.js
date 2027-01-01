@@ -91,6 +91,53 @@ describe("joining", () => {
       /already in use/,
     );
   });
+
+  // A room code becomes a filename, and it arrives from the client: `location`
+  // carries whatever is in the URL hash. Unexamined, a name that climbed out of
+  // the state directory was read and then quoted back in the `JSON.parse`
+  // failure, which names the bytes it choked on -- so any file the server could
+  // read leaked its first bytes to anyone who asked for the right room.
+  test("a room code cannot climb out of the state directory", async () => {
+    const secret = Path.join(server.stateDirectory, "..", "mahjong-test-secret");
+    Fs.writeFileSync(secret, "TOP-SECRET-API-KEY=abc123\n");
+    try {
+      const a = await client();
+      let reply;
+      try {
+        reply = await send(a, "location", { room: "../mahjong-test-secret" });
+      } catch (error) {
+        reply = error;
+      }
+      const text = String((reply && reply.message) || reply);
+      assert.doesNotMatch(text, /TOP-SECRET/, "the file's contents do not come back");
+      assert.doesNotMatch(text, /API-KEY/, "nor any part of them");
+      assert.match(text, /not a valid room code/, "the code is refused outright");
+    } finally {
+      Fs.rmSync(secret, { force: true });
+    }
+  });
+
+  test("a room code cannot be written outside the state directory either", async () => {
+    const target = Path.join(server.stateDirectory, "..", "mahjong-test-pwned");
+    Fs.rmSync(target, { force: true });
+
+    const a = await client();
+    await assert.rejects(
+      () => send(a, "location", { room: "../mahjong-test-pwned" }),
+      /not a valid room code/,
+    );
+    assert.equal(
+      Fs.existsSync(target),
+      false,
+      "nothing was written where the room code pointed",
+    );
+  });
+
+  test("ordinary room codes still work", async () => {
+    const a = await client();
+    const joined = await send(a, "location", { room: "AB-c_9" });
+    assert.ok(joined.token, "letters, digits, dash and underscore are all fine");
+  });
 });
 
 describe("listing live rooms", () => {
