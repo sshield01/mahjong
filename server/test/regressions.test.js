@@ -892,6 +892,93 @@ describe("scoring", () => {
       assert.equal(schema.scores.Late, undefined, "nor charged behind the scenes");
     });
   });
+
+  // 碰碰胡's shape was decided by the same triplet-peeling loop written out seven
+  // times between `winningHand` and `computeRoundScore`, five of them in here.
+  // They are one `pairAndTriplets` now. The suite had no direct test of any of
+  // them -- only that 碰碰胡 does not stack with 七对 -- so these cover the three
+  // routes into it, the claimed-pair fallback included.
+  describe("碰碰胡", () => {
+    // Mixed suits with a 5 for the eye, so 清一色 and 全将 stay out of the way
+    // and the only bonus in question is this one.
+    const labels = (schema) =>
+      schema.computeRoundScore("Ton").lines.map((line) => line.label);
+
+    const settle = (schema, source) => {
+      schema.wildcard = D("Chun"); // held by nobody, so 无癞子 applies throughout
+      schema.turn = "Ton";
+      schema.previousTurn = "Nan";
+      schema.source = source;
+      schema.dealer = "Ton";
+      return schema;
+    };
+
+    test("four triplets and a pair, drawn", () => {
+      const { schema, seat } = table();
+      seat("Ton", "A", {
+        up: [
+          T("Pin", 1), T("Pin", 1), T("Pin", 1),
+          T("Pin", 3), T("Pin", 3), T("Pin", 3),
+          T("Sou", 4), T("Sou", 4), T("Sou", 4),
+          T("Sou", 6), T("Sou", 6), T("Sou", 6),
+          T("Man", 5), T("Man", 5),
+        ],
+      });
+      seat("Nan", "B", { up: [] });
+      assert.ok(labels(settle(schema, "front")).includes("碰碰胡"));
+    });
+
+    test("three triplets down and the pair claimed off a discard", () => {
+      const { schema, seat } = table();
+      seat("Ton", "A", {
+        up: [T("Sou", 6), T("Sou", 6), T("Sou", 6)],
+        down: [
+          [T("Pin", 1), T("Pin", 1), T("Pin", 1)],
+          [T("Pin", 3), T("Pin", 3), T("Pin", 3)],
+          [T("Sou", 4), T("Sou", 4), T("Sou", 4)],
+          [T("Man", 5), T("Man", 5)], // the claimed pair, as `eyes()` records it
+        ],
+      });
+      seat("Nan", "B", { up: [] });
+      const lines = labels(settle(schema, "discard"));
+      assert.ok(lines.includes("碰碰胡"));
+      assert.ok(!lines.includes("门清"), "a tile was taken off the table");
+    });
+
+    // The pair a win was claimed on need not be the pair 碰碰胡 wants. Here the
+    // 6索 was claimed, leaving 6索6索 in `down` and a third in hand beside a pair
+    // of 5万 -- read properly the 6索 are a triplet and the 5万 are the eyes. The
+    // first check looks only at the hand, finds 6索 5万 5万 and says no; the
+    // fallback folds the claimed pair back in and finds the real shape.
+    test("the claimed pair need not be the one at the centre", () => {
+      const { schema, seat } = table();
+      seat("Ton", "A", {
+        up: [T("Sou", 6), T("Man", 5), T("Man", 5)],
+        down: [
+          [T("Pin", 1), T("Pin", 1), T("Pin", 1)],
+          [T("Pin", 3), T("Pin", 3), T("Pin", 3)],
+          [T("Sou", 6), T("Sou", 6)],
+        ],
+      });
+      seat("Nan", "B", { up: [] });
+      assert.ok(labels(settle(schema, "discard")).includes("碰碰胡"));
+    });
+
+    test("a hand with a run in it is not 碰碰胡", () => {
+      const { schema, seat } = table();
+      seat("Ton", "A", {
+        up: [
+          T("Pin", 1), T("Pin", 2), T("Pin", 3),
+          T("Pin", 5), T("Pin", 5), T("Pin", 5),
+          T("Sou", 4), T("Sou", 4), T("Sou", 4),
+          T("Sou", 6), T("Sou", 6), T("Sou", 6),
+          T("Man", 5), T("Man", 5),
+        ],
+      });
+      seat("Nan", "B", { up: [] });
+      assert.ok(!labels(settle(schema, "front")).includes("碰碰胡"));
+    });
+  });
 });
 
 describe("shuffling the deck", () => {

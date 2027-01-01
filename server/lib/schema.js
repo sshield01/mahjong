@@ -187,6 +187,68 @@ function allMeld(tiles, isWild) {
   return false;
 }
 
+// Can these tiles be peeled into triplets and nothing else, with `wilds`
+// wildcards free to make up any shortfall?
+//
+// Greedy on purpose: four of a kind gives up three and leaves the fourth to be
+// filled out with wildcards like any other single. Left-over wildcards have to
+// come to a whole triplet between them, hence the `% 3`.
+//
+// This loop was written out seven times between `winningHand` and
+// `computeRoundScore` -- twice to ask whether a hand wins as 碰碰胡 and five
+// times to ask whether it scores as one -- with the variables renamed on each
+// copy (`triplets`/`w`/`valid`, then `tr`/`ww`/`v`). Two of the seven answered
+// the same question about the same hand and had to agree for the scoreboard to
+// match the payout. Say it once.
+function allTriplets(tiles, wilds) {
+  let rest = [...tiles];
+  let w = wilds;
+  while (rest.length > 0) {
+    const first = rest[0];
+    const count = rest.filter((t) => eq(t, first)).length;
+    if (count >= 3) {
+      let removed = 0;
+      rest = rest.filter((t) => !(eq(t, first) && ++removed <= 3));
+    } else if (count + w >= 3) {
+      w -= 3 - count;
+      rest = rest.filter((t) => !eq(t, first));
+    } else {
+      return false;
+    }
+  }
+  return w % 3 === 0;
+}
+
+// 碰碰胡's shape: one pair, triplets for the rest. `tiles` is the non-wildcard
+// tiles and `wilds` how many wildcards sit beside them.
+//
+// Each distinct tile held twice or more is tried as the pair, and finally the
+// pair made out of a wildcard -- which needs the rest to divide into threes on
+// its own, since spending one wildcard on half the pair leaves the other half
+// to be a real tile.
+function pairAndTriplets(tiles, wilds) {
+  for (let i = 0; i < tiles.length; i++) {
+    // Each distinct tile once: a second look at the same one asks the same
+    // question.
+    if (tiles.slice(0, i).some((t) => eq(t, tiles[i]))) continue;
+    if (tiles.filter((t) => eq(t, tiles[i])).length < 2) continue;
+    const rest = [];
+    let taken = 0;
+    for (const t of tiles) {
+      if (eq(t, tiles[i]) && taken < 2) {
+        taken++;
+        continue;
+      }
+      rest.push(t);
+    }
+    if (allTriplets(rest, wilds)) return true;
+  }
+  if (wilds >= 1 && tiles.length % 3 === 0 && allTriplets(tiles, wilds - 1)) {
+    return true;
+  }
+  return false;
+}
+
 function allPairs([...tiles], wildcard) {
   const isWild = (t) => wildcard && eq(t, wildcard);
   let wilds = tiles.filter(isWild).length;
@@ -342,54 +404,7 @@ export default class Schema {
       });
       if (!downValid) return false;
       const nonWild = tiles.filter((t) => !isWild(t));
-      const wilds = tiles.length - nonWild.length;
-
-      for (let i = 0; i < nonWild.length; i++) {
-        if (nonWild.slice(0, i).some((t) => eq(t, nonWild[i]))) continue;
-        const cnt = nonWild.filter((t) => eq(t, nonWild[i])).length;
-        if (cnt >= 2) {
-          const rest = [];
-          let pairRemoved = 0;
-          for (const t of nonWild) {
-            if (eq(t, nonWild[i]) && pairRemoved < 2) { pairRemoved++; continue; }
-            rest.push(t);
-          }
-          let triplets = [...rest];
-          let w = wilds;
-          let valid = true;
-          while (triplets.length > 0) {
-            const f = triplets[0];
-            const c = triplets.filter((t) => eq(t, f)).length;
-            if (c >= 3) {
-              let r = 0;
-              triplets = triplets.filter((t) => !(eq(t, f) && ++r <= 3));
-            } else if (c + w >= 3) {
-              w -= (3 - c);
-              triplets = triplets.filter((t) => !eq(t, f));
-            } else { valid = false; break; }
-          }
-          if (valid && w % 3 === 0) return true;
-        }
-      }
-      // pair with wildcard
-      if (wilds >= 1 && nonWild.length % 3 === 0) {
-        let triplets = [...nonWild];
-        let w = wilds - 1;
-        let valid = true;
-        while (triplets.length > 0) {
-          const f = triplets[0];
-          const c = triplets.filter((t) => eq(t, f)).length;
-          if (c >= 3) {
-            let r = 0;
-            triplets = triplets.filter((t) => !(eq(t, f) && ++r <= 3));
-          } else if (c + w >= 3) {
-            w -= (3 - c);
-            triplets = triplets.filter((t) => !eq(t, f));
-          } else { valid = false; break; }
-        }
-        if (valid && w % 3 === 0) return true;
-      }
-      return false;
+      return pairAndTriplets(nonWild, tiles.length - nonWild.length);
     }
 
     if (pongpong()) return true;
@@ -1110,23 +1125,12 @@ export default class Schema {
       const wilds = handTiles.length - nonWild.length;
 
       if (hasPairInDown) {
-        // pair already in down (eyes win), hand should be all triplets
-        let triplets = [...nonWild];
-        let w = wilds;
-        let valid = true;
-        while (triplets.length > 0) {
-          const f = triplets[0];
-          const c = triplets.filter((t) => eq(t, f)).length;
-          if (c >= 3) {
-            let r = 0;
-            triplets = triplets.filter((t) => !(eq(t, f) && ++r <= 3));
-          } else if (c + w >= 3) {
-            w -= (3 - c);
-            triplets = triplets.filter((t) => !eq(t, f));
-          } else { valid = false; break; }
-        }
-        if (valid && w % 3 === 0) return true;
-        // The eyes pair may not be the pongpong pair — recombine and try full check
+        // The pair is already down -- a win claimed on the eyes -- so the hand
+        // itself has to be triplets the whole way.
+        if (allTriplets(nonWild, wilds)) return true;
+        // Unless that pair is not the one 碰碰胡 wants: a hand can claim the
+        // discard as its eyes and still be better read with some other pair at
+        // the centre. Fold the claimed pair back in and ask for the whole shape.
         const pairMeld = winner.down.find((meld) => {
           const mt = meld.filter((t) => typeof t === "number");
           return mt.length === 2;
@@ -1134,100 +1138,10 @@ export default class Schema {
         const pairTiles = pairMeld.filter((t) => typeof t === "number").map((t) => this.tiles[t]);
         const combined = [...handTiles, ...pairTiles];
         const combinedNonWild = combined.filter((t) => !isW(t));
-        const combinedWilds = combined.length - combinedNonWild.length;
-        for (let i = 0; i < combinedNonWild.length; i++) {
-          if (combinedNonWild.slice(0, i).some((t) => eq(t, combinedNonWild[i]))) continue;
-          const cnt = combinedNonWild.filter((t) => eq(t, combinedNonWild[i])).length;
-          if (cnt >= 2) {
-            const rest = [];
-            let pairRemoved = 0;
-            for (const t of combinedNonWild) {
-              if (eq(t, combinedNonWild[i]) && pairRemoved < 2) { pairRemoved++; continue; }
-              rest.push(t);
-            }
-            let tr = [...rest];
-            let ww = combinedWilds;
-            let v = true;
-            while (tr.length > 0) {
-              const f = tr[0];
-              const c = tr.filter((t) => eq(t, f)).length;
-              if (c >= 3) {
-                let r = 0;
-                tr = tr.filter((t) => !(eq(t, f) && ++r <= 3));
-              } else if (c + ww >= 3) {
-                ww -= (3 - c);
-                tr = tr.filter((t) => !eq(t, f));
-              } else { v = false; break; }
-            }
-            if (v && ww % 3 === 0) return true;
-          }
-        }
-        if (combinedWilds >= 1 && combinedNonWild.length % 3 === 0) {
-          let tr = [...combinedNonWild];
-          let ww = combinedWilds - 1;
-          let v = true;
-          while (tr.length > 0) {
-            const f = tr[0];
-            const c = tr.filter((t) => eq(t, f)).length;
-            if (c >= 3) {
-              let r = 0;
-              tr = tr.filter((t) => !(eq(t, f) && ++r <= 3));
-            } else if (c + ww >= 3) {
-              ww -= (3 - c);
-              tr = tr.filter((t) => !eq(t, f));
-            } else { v = false; break; }
-          }
-          if (v && ww % 3 === 0) return true;
-        }
-        return false;
+        return pairAndTriplets(combinedNonWild, combined.length - combinedNonWild.length);
       }
 
-      for (let i = 0; i < nonWild.length; i++) {
-        if (nonWild.slice(0, i).some((t) => eq(t, nonWild[i]))) continue;
-        const cnt = nonWild.filter((t) => eq(t, nonWild[i])).length;
-        if (cnt >= 2) {
-          const rest = [];
-          let pairRemoved = 0;
-          for (const t of nonWild) {
-            if (eq(t, nonWild[i]) && pairRemoved < 2) { pairRemoved++; continue; }
-            rest.push(t);
-          }
-          let triplets = [...rest];
-          let w = wilds;
-          let valid = true;
-          while (triplets.length > 0) {
-            const f = triplets[0];
-            const c = triplets.filter((t) => eq(t, f)).length;
-            if (c >= 3) {
-              let r = 0;
-              triplets = triplets.filter((t) => !(eq(t, f) && ++r <= 3));
-            } else if (c + w >= 3) {
-              w -= (3 - c);
-              triplets = triplets.filter((t) => !eq(t, f));
-            } else { valid = false; break; }
-          }
-          if (valid && w % 3 === 0) return true;
-        }
-      }
-      // pair with wildcard
-      if (wilds >= 1 && nonWild.length % 3 === 0) {
-        let triplets = [...nonWild];
-        let w = wilds - 1;
-        let valid = true;
-        while (triplets.length > 0) {
-          const f = triplets[0];
-          const c = triplets.filter((t) => eq(t, f)).length;
-          if (c >= 3) {
-            let r = 0;
-            triplets = triplets.filter((t) => !(eq(t, f) && ++r <= 3));
-          } else if (c + w >= 3) {
-            w -= (3 - c);
-            triplets = triplets.filter((t) => !eq(t, f));
-          } else { valid = false; break; }
-        }
-        if (valid && w % 3 === 0) return true;
-      }
-      return false;
+      return pairAndTriplets(nonWild, wilds);
     })();
 
     const isAllClear = winner.down.length === 0 && isSelfDraw;
