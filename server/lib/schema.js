@@ -108,9 +108,16 @@ function* tiles() {
   yield* dragons();
 }
 
+// Fisher-Yates. The swap partner has to be drawn from `[0, i]` inclusive, not
+// `[0, i - 1]`: excluding `i` means `array[i]` is guaranteed to change at every
+// step, which is Sattolo's algorithm instead -- it produces only the cyclic
+// permutations, one single 136-cycle every time, and no tile is ever left where
+// the generator put it. Only (n-1)! of the n! orderings were reachable.
+// (`nextGame` shuffles the seats correctly; this is the same loop, and the two
+// disagreed by one character.)
 function shuffle(array) {
   for (let i = array.length - 1; i > 0; --i) {
-    const j = Math.floor(Math.random() * i);
+    const j = Math.floor(Math.random() * (i + 1));
     const temp = array[i];
     array[i] = array[j];
     array[j] = temp;

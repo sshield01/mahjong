@@ -893,3 +893,50 @@ describe("scoring", () => {
     });
   });
 });
+
+describe("shuffling the deck", () => {
+  // The deal drew its swap partner from `[0, i - 1]` instead of `[0, i]`, which
+  // is Sattolo's algorithm rather than Fisher-Yates: every tile is forced to
+  // move, so the deck came out as a single 136-cycle every time and only
+  // (n-1)! of the n! orderings could ever be dealt.
+  //
+  // The property that separates the two is whether a tile may stay where the
+  // generator put it, so drive the RNG to the one draw that asks exactly that.
+  // With `Math.random` pinned just below 1 the correct loop picks `j === i`
+  // every time -- each swap is a tile with itself, and the deck comes out in the
+  // generator's own order. The old loop cannot pick `i`, so it picks `i - 1`
+  // every time instead and walks the whole deck down one place. Deterministic:
+  // no sampling, no flake.
+  test("a tile may be dealt to the position it started in", () => {
+    const order = [];
+    for (const shape of ["Pin", "Sou", "Man"]) {
+      for (let value = 1; value <= 9; ++value) {
+        for (let n = 0; n < 4; ++n) order.push(T(shape, value));
+      }
+    }
+    for (const wind of ["Ton", "Shaa", "Pei", "Nan"]) {
+      for (let n = 0; n < 4; ++n) order.push(W(wind));
+    }
+    for (const dragon of ["Chun", "Hatsu", "Haku"]) {
+      for (let n = 0; n < 4; ++n) order.push(D(dragon));
+    }
+
+    const random = Math.random;
+    let tiles;
+    try {
+      Math.random = () => 1 - Number.EPSILON;
+      tiles = new Schema({}).tiles;
+    } finally {
+      Math.random = random;
+    }
+
+    assert.equal(tiles.length, order.length, "the deck is the size we expect");
+    for (let i = 0; i < order.length; ++i) {
+      assert.ok(
+        eq(tiles[i], order[i]),
+        `position ${i} holds ${JSON.stringify(tiles[i])}, not ${JSON.stringify(order[i])}` +
+          " -- a swap that may land on itself should leave the deck alone",
+      );
+    }
+  });
+});
