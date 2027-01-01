@@ -368,6 +368,75 @@ describe("winning hands", () => {
     // 13 tiles is 13 % 3 === 1, never a winning shape.
     assert.equal(Schema.winningHand(schema, schema.Nan), false);
   });
+
+  // 全风 and 全将 are won on composition, with no four-melds-and-a-pair needed:
+  // see the note in `winningHand`. Asserted rather than left to the comment,
+  // because the code reads like a missing shape check and has been reported as
+  // one -- anybody tightening it will land here first.
+  describe("hands that win on what they are made of", () => {
+    const T = (suit, value) => ({ suit, value });
+    const W = (value) => ({ suit: "wind", value });
+
+    // A hand of `tiles` and nothing laid down, against a wildcard it does not hold.
+    const holding = (tiles, wildcard) =>
+      Schema.winningHand(new Schema({ tiles, wildcard }), {
+        name: "p",
+        up: tiles.map((_, i) => i),
+        down: [],
+        discarded: [],
+        exposedWildcards: [],
+      });
+
+    test("all 将 wins in an arrangement that melds into nothing", () => {
+      assert.equal(
+        holding(
+          [
+            T("Pin", 2), T("Pin", 2), T("Pin", 2),
+            T("Pin", 5), T("Pin", 5), T("Pin", 5),
+            T("Pin", 8), T("Pin", 8), T("Pin", 8),
+            // Five tiles that form no meld and no pair between them.
+            T("Sou", 2), T("Sou", 5), T("Sou", 8), T("Man", 2), T("Man", 5),
+          ],
+          T("Man", 9),
+        ),
+        true,
+        "fourteen 2/5/8 tiles are out however they sit",
+      );
+    });
+
+    test("all winds wins without a pair to its name", () => {
+      assert.equal(
+        holding(
+          [
+            W("Ton"), W("Ton"), W("Ton"),
+            W("Nan"), W("Nan"), W("Nan"),
+            W("Shaa"), W("Shaa"), W("Shaa"),
+            W("Pei"), W("Pei"), W("Pei"),
+            // Four triplets and two tiles that are not a pair.
+            W("Ton"), W("Nan"),
+          ],
+          T("Man", 9),
+        ),
+        true,
+      );
+    });
+
+    test("but ordinary tiles in that state still lose", () => {
+      assert.equal(
+        holding(
+          [
+            T("Pin", 1), T("Pin", 1), T("Pin", 1),
+            T("Pin", 3), T("Pin", 3), T("Pin", 3),
+            T("Pin", 4), T("Pin", 4), T("Pin", 4),
+            T("Sou", 1), T("Sou", 4), T("Sou", 7), T("Man", 1), T("Man", 3),
+          ],
+          T("dragon", "Chun"),
+        ),
+        false,
+        "the shape check is skipped for 全风/全将 only, not generally",
+      );
+    });
+  });
 });
 
 describe("claiming a run", () => {

@@ -317,6 +317,19 @@ export default class Schema {
       return nonWild.every((t) => t.suit === suit);
     }
 
+    // 全风 and 全将 win on what the hand is made of, not on how it is arranged:
+    // collect nothing but winds, or nothing but 2/5/8, and the hand is out --
+    // no four-melds-and-a-pair required. Deliberate, and checked before any
+    // shape test for that reason. It reads like a missing `allMeld` call and has
+    // been reported as one; it is the house rule.
+    //
+    // So a 全将 collector can declare on fourteen 2/5/8 tiles in any order
+    // whatever, which is reachable on purpose rather than by freak deal -- 36 of
+    // the 136 tiles qualify. That is the rule working, not a hole in it.
+    //
+    // (`every` on an empty list is true, so a hand of nothing but wildcards
+    // would pass both. Unreachable: `allTiles` counts the melds too, so it never
+    // gets below fourteen, and only four copies of the wildcard exist.)
     const nonWildAll = allTiles.filter((t) => !isWild(t));
     if (nonWildAll.every((t) => t.suit === "wind")) return true;
 
