@@ -7,6 +7,23 @@
   // or loses, so it changes what the hand is worth to everyone at the table. The
   // only way to know had been to notice who was handed the fourteenth tile.
   export let dealerSide = null;
+
+  // The board's edges are the winds -- 东 is the bottom edge of the table
+  // graphic and stays there -- and the whole board turns by `rotation` so that
+  // the viewer's own edge faces them. The names painted on those edges turned
+  // with it, which is right for where they sit and wrong for which way up they
+  // are: at 南 the board is a quarter turn round, the 南 edge carries its own
+  // 90deg, and a player read their own name upside down at the foot of the
+  // screen. The 庄 badge and the in-turn glow ride on the same labels, so for
+  // three seats out of four those pointed at an edge that was not where the
+  // player thought it was.
+  //
+  // Turning the text back by the same angle leaves it where it belongs on the
+  // board and puts it the way up the viewer is sitting, so every seat sees what
+  // 东 has always seen: their own name upright in front of them. The wind marks
+  // move into the markup to turn with it -- as ::before they stayed on the
+  // outer element and would have sat at an angle to the name beside them.
+  const WIND = { bottom: '东', top: '西', right: '南', left: '北' };
 </script>
 
 <div class="world">
@@ -15,22 +32,30 @@
   <div class="table" style="transform: rotateX({angle}deg) rotateZ({rotation}deg) scale3d({scale}, {scale}, {scale})">
     {#if topLabel}
       <div class="top-label {highlightSide === 'top' ? 'highlight' : ''}">
-        {topLabel}{#if dealerSide === 'top'}<span class="dealer">庄</span>{/if}
+        <span class="face" style="transform: rotateZ({-rotation}deg)">
+          <span class="wind">{WIND.top}</span>{topLabel}{#if dealerSide === 'top'}<span class="dealer">庄</span>{/if}
+        </span>
       </div>
     {/if}
     {#if leftLabel}
       <div class="left-label {highlightSide === 'left' ? 'highlight' : ''}">
-        {leftLabel}{#if dealerSide === 'left'}<span class="dealer">庄</span>{/if}
+        <span class="face" style="transform: rotateZ({-rotation}deg)">
+          <span class="wind">{WIND.left}</span>{leftLabel}{#if dealerSide === 'left'}<span class="dealer">庄</span>{/if}
+        </span>
       </div>
     {/if}
     {#if rightLabel}
       <div class="right-label {highlightSide === 'right' ? 'highlight' : ''}">
-        {rightLabel}{#if dealerSide === 'right'}<span class="dealer">庄</span>{/if}
+        <span class="face" style="transform: rotateZ({-rotation}deg)">
+          <span class="wind">{WIND.right}</span>{rightLabel}{#if dealerSide === 'right'}<span class="dealer">庄</span>{/if}
+        </span>
       </div>
     {/if}
     {#if bottomLabel}
       <div class="bottom-label {highlightSide === 'bottom' ? 'highlight' : ''}">
-        {bottomLabel}{#if dealerSide === 'bottom'}<span class="dealer">庄</span>{/if}
+        <span class="face" style="transform: rotateZ({-rotation}deg)">
+          <span class="wind">{WIND.bottom}</span>{bottomLabel}{#if dealerSide === 'bottom'}<span class="dealer">庄</span>{/if}
+        </span>
       </div>
     {/if}
     <div class="top-edge" />
@@ -125,27 +150,20 @@
   text-shadow: none;
 }
 
-.top-label::before, .bottom-label::before, .right-label::before, .left-label::before {
+/* Turned back against the board's own rotation, so the name reads the way the
+   player looking at it is sitting. Rotating about its own centre keeps it on
+   the edge the label is positioned on -- the positioning lives on the label,
+   the orientation here, and the two do not interfere. */
+.face {
+  display: inline-block;
+  transform-origin: center;
+}
+
+.wind {
   font-family: var(--font-chinese);
   margin-right: 8px;
   opacity: 0.6;
   font-size: 0.8em;
-}
-
-.bottom-label::before {
-  content: '东';
-}
-
-.top-label::before {
-  content: '西';
-}
-
-.right-label::before {
-  content: '南';
-}
-
-.left-label::before {
-  content: '北';
 }
 
 .right-edge {
