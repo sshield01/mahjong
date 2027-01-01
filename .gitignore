@@ -5,3 +5,8 @@
 /state/
 .terraform
 .terraform.lock.hcl
+
+# Per-machine Claude Code permissions, not shared state: it records what has
+# been allowed on one computer and grows as that list does. `.claude/launch.json`
+# beside it is committed on purpose -- it only says how to start the server.
+/.claude/settings.local.json
