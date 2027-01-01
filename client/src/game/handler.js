@@ -1,11 +1,34 @@
 import Schema, { player, eq } from "../lib/schema.js";
 import { get } from "svelte/store";
 
-const TIMER_DURATION = 8000;
+// How long this seat's own claim clock runs -- the visible countdown that puts
+// 想想/过 on screen and answers for the player if they never do.
+const CLAIM_DURATION = 8000;
+
+// How long a seat with nothing to decide holds the round open so that somebody
+// who *does* hold a claim gets a chance to press it. Silent: no buttons appear,
+// because there is no decision to make.
+//
+// These were one constant doing both jobs, which is why the claim countdown
+// could not be shortened on its own -- every change to it also changed how long
+// everyone else's turn was held up. They are separate now and happen to be
+// equal; the claim clock can be set to whatever suits without touching the
+// courtesy delay.
+const COURTESY_DELAY = 8000;
+
 let haClaimsHandle = null;
 // The pending auto-ignore for a seat with nothing to decide, held so it can be
 // cast the moment another seat acts instead of idling out its full delay.
 let haClaimsFallback = null;
+// Drop the pending courtesy ignore and its handle together, for the same reason
+// `clearAutoDraw` drops its pair: a live handle with no fallback, or a fallback
+// whose timeout has already fired, is what lets one be read as still waiting
+// and cast twice.
+const clearCourtesyIgnore = () => {
+  window.clearTimeout(haClaimsHandle);
+  haClaimsHandle = null;
+  haClaimsFallback = null;
+};
 
 // A short beat before the client draws for you on a plain turn, so the tile the
 // previous player discarded has a moment to land on the table before your own
@@ -53,6 +76,22 @@ let claimFallback = null;
 const clearClaimClock = (timer) => {
   window.clearTimeout((get(timer) || {}).handle);
   claimFallback = null;
+};
+
+// Everything a vote round leaves armed: this seat's claim clock, the turn
+// player's held-back draw, and a bystander's pending courtesy ignore.
+//
+// The first two were torn down at every message that ends a round; the third was
+// not -- it was cleared in "discard" and "vote" and nowhere else, so it outlived
+// a "take", a "draw" and even a "win". Nothing came of it, because `fallback`
+// re-reads `currentVotes` before sending and the round it belonged to has
+// resolved by then, but it is the same handle-and-fallback drift the notes above
+// warn about, surviving only on a guard somewhere else. Tear all three down
+// together and there is nothing to reason about.
+const clearPendingVotes = (timer) => {
+  clearClaimClock(timer);
+  clearAutoDraw();
+  clearCourtesyIgnore();
 };
 
 // Does this seat hold a claim on the tile currently on the table? Exported for
@@ -183,15 +222,15 @@ export default async function handler(
         break;
       }
       case "start": {
+        // A fresh hand owes nothing to the last one. Anything still armed when
+        // the next game begins can only fire into it.
+        clearPendingVotes(timer);
+        timer.set(null);
         store.set(new Schema(message.body));
         break;
       }
       case "discard": {
-        clearClaimClock(timer);
-        window.clearTimeout(haClaimsHandle);
-        clearAutoDraw();
-        haClaimsHandle = null;
-        haClaimsFallback = null;
+        clearPendingVotes(timer);
         timer.set(null);
         const { position, tile, reveal, hasClaims } = message.body;
         currentVotes.set({ [position]: { method: "Discard", priority: 0 } });
@@ -259,8 +298,8 @@ export default async function handler(
             timer.set({
               start: Date.now(),
               paused: false,
-              duration: TIMER_DURATION,
-              handle: window.setTimeout(fallback, TIMER_DURATION),
+              duration: CLAIM_DURATION,
+              handle: window.setTimeout(fallback, CLAIM_DURATION),
             });
           } else if (hasClaims) {
             // Someone else may claim, but I have nothing to decide. Delay my
@@ -275,7 +314,7 @@ export default async function handler(
             // rather than idling out the full duration -- which otherwise made a
             // claim that resolved instantly still sit for the remaining seconds.
             haClaimsFallback = fallback;
-            haClaimsHandle = window.setTimeout(fallback, TIMER_DURATION);
+            haClaimsHandle = window.setTimeout(fallback, COURTESY_DELAY);
           } else {
             // Nobody has any claim on this discard -- keep things moving.
             fallback();
@@ -284,8 +323,7 @@ export default async function handler(
         break;
       }
       case "draw": {
-        clearClaimClock(timer);
-        clearAutoDraw();
+        clearPendingVotes(timer);
         selectionSets.set([]);
         selection.set(new Set());
         timer.set(null);
@@ -302,7 +340,7 @@ export default async function handler(
         break;
       }
       case "take": {
-        clearClaimClock(timer);
+        clearPendingVotes(timer);
         selectionSets.set([]);
         selection.set(new Set());
         timer.set(null);
@@ -330,6 +368,12 @@ export default async function handler(
         break;
       }
       case "kong": {
+        // A concealed or augmented kong is taken on your own turn, after the
+        // draw, so the round before it has already resolved and there should be
+        // nothing armed. "Should be" is the reason to say it: this is the one
+        // board-changing message that tore nothing down.
+        clearPendingVotes(timer);
+        timer.set(null);
         const { position, wall, stack, tiles, meld, reveal } = message.body;
         if (meld === undefined) {
           schema[position].down.push(tiles);
@@ -359,10 +403,8 @@ export default async function handler(
         // can only ever resolve a round every claimer has already answered, so
         // bringing it forward cuts nobody off.
         if (haClaimsFallback) {
-          window.clearTimeout(haClaimsHandle);
           const pending = haClaimsFallback;
-          haClaimsHandle = null;
-          haClaimsFallback = null;
+          clearCourtesyIgnore();
           pending();
         }
         // The turn player's draw is held back purely for pacing (AUTO_DRAW_DELAY),
@@ -429,7 +471,7 @@ export default async function handler(
         break;
       }
       case "win": {
-        clearClaimClock(timer);
+        clearPendingVotes(timer);
         selectionSets.set([]);
         selection.set(new Set());
         timer.set(null);
