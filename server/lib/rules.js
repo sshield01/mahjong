@@ -121,14 +121,15 @@ export function countFan(schema, player, facts) {
   return fan;
 }
 
-// 大胡 -- a hand that is something in its own right rather than four melds and a
-// pair. It is what lifts the wildcard limit.
-const isBigHand = (facts) =>
-  !!facts &&
-  (facts.isPongpong ||
-    facts.isAllSameKind ||
-    facts.isAllJiang ||
-    facts.isAllWinds);
+// There is no 大胡 or 小胡 here, and that is the point of 口口翻: hands are not
+// sorted into two kinds that score by different rules, they are all counted in
+// 番. The sources that cap 癞子 at one for 小胡 and let 大胡 hold any number are
+// describing the older system, where the split exists.
+//
+// So this ruleset has no wildcard limit at all -- there is no category left to
+// hang one on. It does not need one either: 硬刻 pays a 番 for a triplet made
+// without a 癞子, which prices leaning on them instead of forbidding it, and
+// there are only four in the deck.
 
 function koukouScore(schema, position, facts) {
   const handFan = countFan(schema, schema[position], facts);
@@ -264,15 +265,11 @@ export const RULES = {
     requiresOpening: true,
     cap: Math.pow(2, CAP_FAN),
     score: koukouScore,
-    // Three things, all of which a 老武汉 table would wave through: 小胡 may
-    // carry one 癞子 and 大胡 any number; the hand must have been opened; and
-    // it must be worth six 番. Big hands are not exempt from the threshold --
-    // they simply tend to clear it on their own.
-    mayDeclare: (schema, player, facts) => {
-      if (!isBigHand(facts) && wildcardsInHand(schema, player) > 1) return false;
-      if (!hasOpened(player)) return false;
-      return countFan(schema, player, facts) >= MINIMUM_FAN;
-    },
+    // Two things, both of which a 老武汉 table would wave through: the hand
+    // must have been opened, and it must be worth six 番. No 癞子 limit -- see
+    // the note above; they are priced by 硬刻, not rationed.
+    mayDeclare: (schema, player, facts) =>
+      hasOpened(player) && countFan(schema, player, facts) >= MINIMUM_FAN,
   },
 };
 

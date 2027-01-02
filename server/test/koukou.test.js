@@ -290,11 +290,15 @@ describe("七对 and 门清 are not hands here", () => {
   });
 });
 
-describe("癞子 limits", () => {
-  // A 小胡 that still clears 起胡, so the wildcard count is the only thing left
-  // that can refuse it. Two 明杠 and a 吃 are worth 5番, plus 胡牌 makes 6; the
-  // 吃 keeps it out of 碰碰胡 and the mixed suits out of 清一色, so none of the
-  // 大胡 patterns apply and the one-癞子 limit is in force.
+// 口口翻 does not sort hands into 大胡 and 小胡 -- that is the older system it
+// replaced, and it is where the "小胡 may hold one 癞子, 大胡 any number" rule
+// belongs. Counting everything in 番 is the whole idea, so there is no category
+// left for a 癞子 limit to attach to, and this ruleset has none.
+//
+// 老武汉 keeps its own rule, which was never about 大胡 in the first place.
+describe("癞子 are priced, not rationed", () => {
+  // Two 明杠 and a 吃 are 5番, plus 胡牌 makes 6, so 起胡 is satisfied and the
+  // wildcards are the only thing left that could refuse the hand.
   //
   // An earlier version of this built a hand that was not a winning shape at
   // all, and "cannot win" passed for the wrong reason entirely.
@@ -326,20 +330,32 @@ describe("癞子 limits", () => {
       const schema = smallHandWith(hand);
       assert.equal(Schema.winsByShape(schema, schema.Ton), true, "it melds");
       const shape = Schema.handShape(schema, schema.Ton);
-      assert.ok(!shape.isPongpong && !shape.isAllSameKind, "and is only 小胡");
+      assert.ok(
+        !shape.isPongpong && !shape.isAllSameKind,
+        "and is the ordinary sort of hand the older rules would have capped at one 癞子",
+      );
       assert.ok(
         countFan(schema, schema.Ton, shape) >= MINIMUM_FAN,
-        "and clears 起胡, so only the 癞子 rule can refuse it",
+        "and clears 起胡, so a 癞子 rule is the only thing that could refuse it",
       );
     }
   });
 
-  test("one 癞子 is allowed in a small hand", () => {
+  test("one is fine", () => {
     const schema = smallHandWith(ONE_WILDCARD);
     assert.equal(Schema.winningHand(schema, schema.Ton), true);
   });
 
-  test("a 大胡 may hold as many as it likes", () => {
+  test("so are two, in a hand that is nothing special", () => {
+    const schema = smallHandWith(TWO_WILDCARDS);
+    assert.equal(
+      Schema.winningHand(schema, schema.Ton),
+      true,
+      "no 大胡/小胡 split means no limit to hang on either side of it",
+    );
+  });
+
+  test("and in a hand of nothing but triplets", () => {
     const { schema, seat } = table("koukou");
     seat("Ton", "W", {
       up: [
@@ -361,20 +377,15 @@ describe("癞子 limits", () => {
     schema.source = "front";
 
     const shape = Schema.handShape(schema, schema.Ton);
-    assert.ok(shape.isPongpong, "sanity: this is 碰碰胡, so it is 大胡");
+    assert.ok(shape.isPongpong, "sanity: 碰碰胡");
     assert.equal(
       Schema.winningHand(schema, schema.Ton),
       true,
-      "two 癞子 are fine in a big hand",
+      "which is not a separate class of hand here, just one worth more 番",
     );
   });
 
-  test("two are not", () => {
-    const schema = smallHandWith(TWO_WILDCARDS);
-    assert.equal(Schema.winningHand(schema, schema.Ton), false);
-  });
-
-  test("老武汉 judges the same hand by its own rule", () => {
+  test("老武汉 does count them, by a rule of its own", () => {
     // Two wildcards, opened, mixed suits -- refused there too, but for the
     // older reason: not concealed, not one suit, not declared.
     const { schema, seat } = table("classic");
