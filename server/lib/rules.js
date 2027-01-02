@@ -73,7 +73,7 @@ const FAN = {
   chowOrPong: 1, // 吃 / 碰
   kong: 2, // 明杠 / 暗杠 / 癞子杠
   hardTriplet: 1, // 硬刻
-  discarder: 1, // 点炮 -- charged to the seat that fed the tile, nobody else
+  discarder: 1, // 点炮 on a discard, and every seat on 自摸 -- see `calcLoserScore`
   dealer: 1, // 庄家. The sources are silent; this mirrors the double `classic`
   //         // has always given the dealer.
   pongpong: 2, // 碰碰胡
@@ -136,11 +136,14 @@ function koukouScore(schema, position, facts) {
 
   function calcLoserScore(isLoserDealer, isLoserDiscarder, loserKongCount) {
     let fan = handFan;
-    // 点炮 is the discarder's alone. On a self-draw `isLoserDiscarder` is true
-    // for everybody, which is how `classic` spreads the self-draw multiplier --
-    // here it would charge the whole table for a discard nobody made, so the
-    // self-draw case is excluded explicitly.
-    if (isLoserDiscarder && !facts.isSelfDraw) fan += FAN.discarder;
+    // The 番 for feeding the winning tile. On a discard that is the discarder
+    // alone; on 自摸 nobody fed it and everybody is charged as though they had,
+    // which is the whole point of drawing it yourself.
+    //
+    // `isLoserDiscarder` already says exactly that -- it is
+    // `isSelfDraw || wind === previousTurn` -- so both cases come out of the
+    // one flag, the same way 老武汉 has always applied its own multiplier.
+    if (isLoserDiscarder) fan += FAN.discarder;
     if (isLoserDealer || facts.isDealer) fan += FAN.dealer;
     fan += loserKongCount * FAN.kong;
     return Math.pow(2, Math.min(CAP_FAN, fan));

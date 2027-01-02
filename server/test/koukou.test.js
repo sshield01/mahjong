@@ -217,18 +217,63 @@ describe("counting 番", () => {
 describe("paying out", () => {
   test("a loser pays two to the power of the 番", () => {
     const schema = openedWin("koukou");
+    schema.source = "discard";
     const { calcLoserScore } = schema.computeRoundScore("Ton");
     // 8番 for the hand, +1 for the dealer winning it.
     assert.equal(calcLoserScore(false, false, 0), Math.pow(2, 9));
   });
 
-  test("点炮 costs the discarder one more 番 and nobody else", () => {
+  test("点炮 costs the seat that fed it one more 番 than the rest", () => {
     const schema = openedWin("koukou");
     schema.source = "discard";
     const { calcLoserScore } = schema.computeRoundScore("Ton");
     const fed = calcLoserScore(false, true, 0);
     const bystander = calcLoserScore(false, false, 0);
     assert.equal(fed, bystander * 2, "one more 番 is one more doubling");
+  });
+
+  // Nobody fed a self-drawn tile, so everybody is charged as though they had.
+  // Asserted through `updateScores` rather than by calling `calcLoserScore`
+  // with made-up arguments: it is `updateScores` that decides who counts as
+  // having fed the tile, and on 自摸 its answer is everyone.
+  test("自摸 charges every other seat, not none of them", () => {
+    const fourUp = () => {
+      const schema = openedWin("koukou");
+      for (const [wind, name] of [["Shaa", "X"], ["Pei", "Y"]]) {
+        schema[wind] = {
+          name, up: [], down: [], discarded: [],
+          ready: false, exposedWildcards: [], waiting: false,
+        };
+      }
+      return schema;
+    };
+
+    const drawn = fourUp();
+    drawn.source = "front"; // 自摸
+    const selfDraw = drawn.updateScores("Ton");
+
+    assert.equal(selfDraw.losers.length, 3, "all three pay");
+    const paid = selfDraw.losers.map((l) => l.rawScore);
+    assert.ok(
+      paid.every((p) => p === paid[0]),
+      "and each of them the same, there being no discarder among them",
+    );
+    assert.deepEqual(
+      selfDraw.losers.map((l) => l.reasons.join()),
+      ["被自摸", "被自摸", "被自摸"],
+      "which is what 被自摸 on every row means",
+    );
+
+    // The same hand taken off a discard: only the seat that threw it pays the
+    // extra, so the table's total is lower than when it was self-drawn.
+    const fed = fourUp();
+    fed.source = "discard";
+    const discarded = fed.updateScores("Ton");
+
+    assert.ok(
+      selfDraw.winnerTotal > discarded.winnerTotal,
+      `自摸 should collect more in total (${selfDraw.winnerTotal} vs ${discarded.winnerTotal})`,
+    );
   });
 
   test("封顶 stops at ten 番", () => {
