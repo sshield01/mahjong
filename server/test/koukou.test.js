@@ -4,7 +4,14 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import Schema from "../lib/schema.js";
-import { rulesFor, countFan, hasOpened, MINIMUM_FAN, CAP_FAN } from "../lib/rules.js";
+import {
+  rulesFor,
+  countFan,
+  hasOpened,
+  specialTiles,
+  MINIMUM_FAN,
+  CAP_FAN,
+} from "../lib/rules.js";
 
 const T = (suit, value) => ({ suit, value });
 
@@ -211,6 +218,111 @@ describe("counting 番", () => {
     );
     assert.ok(!labels.includes("门清"), "门清 is not a hand here");
     assert.ok(!labels.includes("七对"), "nor 七对");
+  });
+});
+
+// 皮子 is a copy of the tile that was flipped to find the 癞子; 红中 is 红中.
+// Both are 默认为杠 -- credited without needing four of them -- and the sources
+// price that at one 番 each, listed apart from the two a real kong is worth.
+describe("皮子 and 红中", () => {
+  // The flipped tile is 1筒, so the 癞子 is 2筒 and 皮子 are the other 1筒.
+  const withIndicator = (hand, indicatorTile = T("Pin", 1)) => {
+    const { schema, seat } = table("koukou");
+    const tiles = [];
+    const put = (list) =>
+      list.map((t) => {
+        if (typeof t === "string") return t;
+        tiles.push(t);
+        return tiles.length - 1;
+      });
+    seat("Ton", "W", {
+      up: hand,
+      down: [
+        [T("Sou", 4), T("Sou", 4), T("Sou", 4)],
+        [T("Sou", 6), T("Sou", 6), T("Sou", 6)],
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    // Put the flipped tile in the deck and point `indicator` at it, exactly as
+    // `start()` does.
+    schema.tiles.push(indicatorTile);
+    schema.indicator = schema.tiles.length - 1;
+    schema.wildcard = T("Pin", 2);
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    return schema;
+  };
+
+  const fanOf = (schema) =>
+    countFan(schema, schema.Ton, Schema.handShape(schema, schema.Ton));
+
+  // Counting, asked of `specialTiles` directly. Comparing whole hands is the
+  // wrong instrument for this: an earlier version added a tile to one hand and
+  // took the difference, which changed `up` to a length that is not a winning
+  // shape at all, so the hand quietly lost 碰碰胡 and the delta came out
+  // negative.
+  test("counts copies of the flipped tile, and 红中", () => {
+    const schema = withIndicator([
+      T("Pin", 1), T("Pin", 1), T("dragon", "Chun"), T("Man", 5), T("Man", 5),
+    ]);
+    assert.deepEqual(specialTiles(schema, schema.Ton), { pi: 2, zhong: 1 });
+  });
+
+  test("a 癞子 is not also counted as 红中", () => {
+    // 北 flipped makes the 癞子 红中: 中 follows 北 in the honour cycle.
+    const schema = withIndicator([T("dragon", "Chun"), T("Man", 5), T("Man", 5)]);
+    schema.wildcard = T("dragon", "Chun");
+    assert.deepEqual(
+      specialTiles(schema, schema.Ton),
+      { pi: 0, zhong: 0 },
+      "on this table it is a wildcard, and wildcards are scored as wildcards",
+    );
+  });
+
+  test("a flipped 红中 makes its copies 皮子, counted once each", () => {
+    const schema = withIndicator(
+      [T("dragon", "Chun"), T("dragon", "Chun"), T("Man", 5), T("Man", 5)],
+      T("dragon", "Chun"),
+    );
+    assert.deepEqual(
+      specialTiles(schema, schema.Ton),
+      { pi: 2, zhong: 0 },
+      "皮 first, so neither tile is paid for twice",
+    );
+  });
+
+  // And that the count reaches the score. Both hands are a triplet plus the
+  // eyes, so they are the same shape and the same 硬刻 -- the only difference
+  // is which three tiles the triplet is made of.
+  test("three 皮子 are worth three 番 more than three ordinary tiles", () => {
+    const special = withIndicator([
+      T("Pin", 1), T("Pin", 1), T("Pin", 1), T("Man", 5), T("Man", 5),
+    ]);
+    const ordinary = withIndicator([
+      T("Sou", 9), T("Sou", 9), T("Sou", 9), T("Man", 5), T("Man", 5),
+    ]);
+    assert.equal(Schema.winsByShape(special, special.Ton), true, "sanity: both win");
+    assert.equal(Schema.winsByShape(ordinary, ordinary.Ton), true);
+    assert.equal(fanOf(special) - fanOf(ordinary), 3);
+
+    const labels = special.computeRoundScore("Ton").lines.map((l) => l.label);
+    assert.equal(labels.filter((l) => l === "皮子").length, 3, "itemised one by one");
+  });
+
+  test("and three 红中 likewise", () => {
+    const special = withIndicator([
+      T("dragon", "Chun"), T("dragon", "Chun"), T("dragon", "Chun"),
+      T("Man", 5), T("Man", 5),
+    ]);
+    const ordinary = withIndicator([
+      T("Sou", 9), T("Sou", 9), T("Sou", 9), T("Man", 5), T("Man", 5),
+    ]);
+    assert.equal(fanOf(special) - fanOf(ordinary), 3);
+    const labels = special.computeRoundScore("Ton").lines.map((l) => l.label);
+    assert.equal(labels.filter((l) => l === "红中").length, 3);
   });
 });
 

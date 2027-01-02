@@ -43,6 +43,44 @@ export function wildcardsInHand(schema, player) {
   ).length;
 }
 
+// 皮子 and 红中, the two tiles 口口翻 pays for simply having.
+//
+// 皮子 is the tile that was flipped to find the 癞子 -- `schema.indicator` --
+// so copies of that same tile in hand are 皮. Three of them can be, the fourth
+// being the flipped one itself. 红中 is just 红中.
+//
+// Both are 默认为杠, "a kong by default": you are credited without needing four
+// of them. The sources price that at one 番 each and list it separately from
+// 明杠/暗杠/癞子杠 at two, so that is what is used here rather than a kong's
+// worth.
+//
+// Counted in the concealed hand, like 硬刻 and for the same reason: a tile
+// already folded into a meld has earned its 番 as that meld.
+//
+// Each tile is classified once, which matters in two cases that do arise. The
+// 癞子 is `nextTileType(indicator)`, and next after 北 is 中 -- so on a table
+// where 北 was flipped, 红中 *is* the 癞子, and is scored as one rather than
+// twice over. And if the flipped tile is itself a 红中 then those copies are
+// 皮, which is why 皮 is tested first.
+export function specialTiles(schema, player) {
+  const RED_DRAGON = { suit: "dragon", value: "Chun" };
+  const pi =
+    schema.indicator !== undefined ? schema.tiles[schema.indicator] : null;
+  let piCount = 0;
+  let zhongCount = 0;
+  for (const index of player.up) {
+    const tile = schema.tiles[index];
+    if (!tile) continue;
+    if (schema.wildcard && eq(tile, schema.wildcard)) continue;
+    if (pi && eq(tile, pi)) {
+      piCount++;
+      continue;
+    }
+    if (eq(tile, RED_DRAGON)) zhongCount++;
+  }
+  return { pi: piCount, zhong: zhongCount };
+}
+
 // 硬刻: a triplet of three identical tiles held in hand and made without leaning
 // on a wildcard, as opposed to one a 癞子 completed.
 //
@@ -73,6 +111,8 @@ const FAN = {
   chowOrPong: 1, // 吃 / 碰
   kong: 2, // 明杠 / 暗杠 / 癞子杠
   hardTriplet: 1, // 硬刻
+  pi: 1, // 皮子 -- a copy of the flipped indicator tile
+  zhong: 1, // 红中
   discarder: 1, // 点炮 on a discard, and every seat on 自摸 -- see `calcLoserScore`
   dealer: 1, // 庄家. The sources are silent; this mirrors the double `classic`
   //         // has always given the dealer.
@@ -107,6 +147,9 @@ export function countFan(schema, player, facts) {
   }
 
   fan += hardTriplets(schema, player) * FAN.hardTriplet;
+
+  const special = specialTiles(schema, player);
+  fan += special.pi * FAN.pi + special.zhong * FAN.zhong;
 
   if (facts) {
     if (facts.isPongpong) fan += FAN.pongpong;
@@ -163,6 +206,9 @@ function koukouScore(schema, position, facts) {
   }
   const hard = hardTriplets(schema, schema[position]);
   for (let i = 0; i < hard; i++) lines.push({ label: "硬刻", value: `${FAN.hardTriplet}番` });
+  const special = specialTiles(schema, schema[position]);
+  for (let i = 0; i < special.pi; i++) lines.push({ label: "皮子", value: `${FAN.pi}番` });
+  for (let i = 0; i < special.zhong; i++) lines.push({ label: "红中", value: `${FAN.zhong}番` });
   if (facts.isPongpong) lines.push({ label: "碰碰胡", value: `${FAN.pongpong}番` });
   if (facts.isAllSameKind) lines.push({ label: "清一色", value: `${FAN.oneSuit}番` });
   if (facts.isAllJiang) lines.push({ label: "全将", value: `${FAN.allJiang}番` });
