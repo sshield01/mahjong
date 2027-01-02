@@ -1,0 +1,398 @@
+// 口口翻, the second ruleset. Everything here is about where it differs from
+// 老武汉; that the classic rules still behave as they always did is the job of
+// the rest of the suite, which runs unchanged because `classic` is the default.
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import Schema from "../lib/schema.js";
+import { rulesFor, countFan, hasOpened, MINIMUM_FAN, CAP_FAN } from "../lib/rules.js";
+
+const T = (suit, value) => ({ suit, value });
+
+// A two-seat table whose tiles are whatever the test names. `down` melds are
+// given as arrays of tiles; a trailing "exposed"/"concealed" string is kept.
+function table(rules) {
+  const tiles = [];
+  const put = (list) =>
+    list.map((t) => {
+      if (typeof t === "string") return t;
+      tiles.push(t);
+      return tiles.length - 1;
+    });
+  const schema = new Schema({ name: "r", tiles, walls: [], rules });
+  const seat = (position, name, { up = [], down = [] } = {}) => {
+    schema[position] = {
+      name,
+      up: put(up),
+      down: down.map(put),
+      discarded: [],
+      ready: false,
+      exposedWildcards: [],
+      waiting: false,
+    };
+    return schema[position];
+  };
+  return { schema, seat };
+}
+
+// Four melds and a pair, with three of them laid down -- two 碰 and a 明杠 --
+// so the hand is opened and comfortably past 起胡.
+const openedWin = (rules) => {
+  const { schema, seat } = table(rules);
+  seat("Ton", "W", {
+    up: [T("Sou", 6), T("Sou", 6), T("Sou", 6), T("Man", 5), T("Man", 5)],
+    down: [
+      [T("Pin", 1), T("Pin", 1), T("Pin", 1)],
+      [T("Pin", 3), T("Pin", 3), T("Pin", 3)],
+      [T("Sou", 4), T("Sou", 4), T("Sou", 4), T("Sou", 4), "exposed"],
+    ],
+  });
+  seat("Nan", "L", { up: [] });
+  schema.started = true;
+  schema.turn = "Ton";
+  schema.previousTurn = "Nan";
+  schema.dealer = "Ton";
+  schema.source = "front";
+  return schema;
+};
+
+// The same shape with nothing laid down at all.
+const concealedWin = (rules) => {
+  const { schema, seat } = table(rules);
+  seat("Ton", "W", {
+    up: [
+      T("Pin", 1), T("Pin", 1), T("Pin", 1),
+      T("Pin", 3), T("Pin", 3), T("Pin", 3),
+      T("Sou", 4), T("Sou", 4), T("Sou", 4),
+      T("Sou", 6), T("Sou", 6), T("Sou", 6),
+      T("Man", 5), T("Man", 5),
+    ],
+  });
+  seat("Nan", "L", { up: [] });
+  schema.started = true;
+  schema.turn = "Ton";
+  schema.previousTurn = "Nan";
+  schema.dealer = "Ton";
+  schema.source = "front";
+  return schema;
+};
+
+// One 吃 down and runs in hand: a winning shape worth very little.
+const cheapWin = (rules) => {
+  const { schema, seat } = table(rules);
+  seat("Ton", "W", {
+    up: [
+      T("Sou", 4), T("Sou", 5), T("Sou", 6),
+      T("Sou", 7), T("Sou", 8), T("Sou", 9),
+      T("Man", 2), T("Man", 3), T("Man", 4),
+      T("Man", 5), T("Man", 5),
+    ],
+    down: [[T("Pin", 1), T("Pin", 2), T("Pin", 3)]],
+  });
+  seat("Nan", "L", { up: [] });
+  schema.started = true;
+  schema.turn = "Ton";
+  schema.previousTurn = "Nan";
+  schema.dealer = "Ton";
+  schema.source = "front";
+  return schema;
+};
+
+describe("choosing a ruleset", () => {
+  test("classic is what a room gets when it says nothing", () => {
+    assert.equal(new Schema({}).rules, "classic");
+    assert.equal(rulesFor(new Schema({})).name, "老武汉");
+    assert.equal(rulesFor(new Schema({ rules: "koukou" })).name, "口口翻");
+    // A room saved before rulesets existed deserves the rules it was played by.
+    assert.equal(rulesFor({}).name, "老武汉");
+    assert.equal(rulesFor(undefined).name, "老武汉");
+    assert.equal(rulesFor({ rules: "nonsense" }).name, "老武汉");
+  });
+
+  test("a table does not change rules between hands", () => {
+    const schema = openedWin("koukou");
+    schema.completed = true;
+    assert.equal(Schema.nextGame(schema, schema).rules, "koukou");
+  });
+});
+
+describe("开口: you must have opened to win", () => {
+  test("a concealed hand cannot be declared", () => {
+    assert.equal(
+      Schema.winningHand(concealedWin("koukou"), concealedWin("koukou").Ton),
+      false,
+      "nothing was ever claimed, so there is no 开口",
+    );
+  });
+
+  test("the same hand is a fine win under 老武汉", () => {
+    const schema = concealedWin("classic");
+    assert.equal(Schema.winningHand(schema, schema.Ton), true);
+  });
+
+  test("a 碰 opens, a 暗杠 does not", () => {
+    const { schema, seat } = table("koukou");
+    const concealedKong = seat("Ton", "K", {
+      up: [],
+      down: [[T("Pin", 1), T("Pin", 1), T("Pin", 1), T("Pin", 1), "concealed"]],
+    });
+    assert.equal(hasOpened(concealedKong), false, "a kong nobody supplied");
+
+    const { seat: seat2 } = table("koukou");
+    const ponged = seat2("Ton", "P", {
+      up: [],
+      down: [[T("Pin", 1), T("Pin", 1), T("Pin", 1)]],
+    });
+    assert.equal(hasOpened(ponged), true);
+  });
+
+  test("the pair claimed to win on is not an opening", () => {
+    const { seat } = table("koukou");
+    const eyesOnly = seat("Ton", "E", {
+      up: [],
+      down: [[T("Man", 5), T("Man", 5)]],
+    });
+    assert.equal(hasOpened(eyesOnly), false, "two tiles are not a meld");
+  });
+});
+
+describe("起胡: six 番 before you may go out", () => {
+  test("a cheap hand is refused", () => {
+    const schema = cheapWin("koukou");
+    const fan = countFan(schema, schema.Ton, Schema.handShape(schema, schema.Ton));
+    assert.ok(fan < MINIMUM_FAN, `this hand is only worth ${fan}番`);
+    assert.equal(Schema.winningHand(schema, schema.Ton), false);
+  });
+
+  test("the same hand wins under 老武汉, which has no threshold", () => {
+    const schema = cheapWin("classic");
+    assert.equal(Schema.winningHand(schema, schema.Ton), true);
+  });
+
+  test("an opened hand worth enough is allowed", () => {
+    const schema = openedWin("koukou");
+    const fan = countFan(schema, schema.Ton, Schema.handShape(schema, schema.Ton));
+    assert.ok(fan >= MINIMUM_FAN, `worth ${fan}番`);
+    assert.equal(Schema.winningHand(schema, schema.Ton), true);
+  });
+});
+
+describe("counting 番", () => {
+  test("melds, 硬刻 and the hand itself all pay", () => {
+    const schema = openedWin("koukou");
+    const shape = Schema.handShape(schema, schema.Ton);
+    // 胡牌 1 + 碰 1 + 碰 1 + 明杠 2 + 硬刻 1 (the 6索 in hand) + 碰碰胡 2
+    assert.equal(countFan(schema, schema.Ton, shape), 8);
+  });
+
+  test("a triplet already laid down is not also a 硬刻", () => {
+    const schema = openedWin("koukou");
+    // Three 碰/杠 are down and exactly one triplet is in hand, so if laid-down
+    // melds were counted twice this would come out higher.
+    const shape = Schema.handShape(schema, schema.Ton);
+    const withoutHand = { ...schema.Ton, up: [] };
+    assert.equal(
+      countFan(schema, schema.Ton, shape) - countFan(schema, withoutHand, shape),
+      1,
+      "the hand contributes exactly its one 硬刻",
+    );
+  });
+
+  test("the breakdown is itemised in 番", () => {
+    const schema = openedWin("koukou");
+    const { lines } = schema.computeRoundScore("Ton");
+    const labels = lines.map((l) => l.label);
+    assert.ok(labels.includes("胡"));
+    assert.ok(labels.includes("明杠"));
+    assert.ok(labels.includes("硬刻"));
+    assert.ok(labels.includes("碰碰胡"));
+    assert.ok(
+      lines.every((l) => /番|\(/.test(l.value)),
+      "every line is priced in 番",
+    );
+    assert.ok(!labels.includes("门清"), "门清 is not a hand here");
+    assert.ok(!labels.includes("七对"), "nor 七对");
+  });
+});
+
+describe("paying out", () => {
+  test("a loser pays two to the power of the 番", () => {
+    const schema = openedWin("koukou");
+    const { calcLoserScore } = schema.computeRoundScore("Ton");
+    // 8番 for the hand, +1 for the dealer winning it.
+    assert.equal(calcLoserScore(false, false, 0), Math.pow(2, 9));
+  });
+
+  test("点炮 costs the discarder one more 番 and nobody else", () => {
+    const schema = openedWin("koukou");
+    schema.source = "discard";
+    const { calcLoserScore } = schema.computeRoundScore("Ton");
+    const fed = calcLoserScore(false, true, 0);
+    const bystander = calcLoserScore(false, false, 0);
+    assert.equal(fed, bystander * 2, "one more 番 is one more doubling");
+  });
+
+  test("封顶 stops at ten 番", () => {
+    const schema = openedWin("koukou");
+    const { calcLoserScore } = schema.computeRoundScore("Ton");
+    // Enough kongs on the loser's side to run far past the cap.
+    assert.equal(calcLoserScore(true, true, 8), Math.pow(2, CAP_FAN));
+    schema.updateScores("Ton");
+    assert.ok(
+      Math.abs(schema.scores.L) <= Math.pow(2, CAP_FAN),
+      "and the payment honours it",
+    );
+  });
+});
+
+describe("七对 and 门清 are not hands here", () => {
+  const sevenPairs = (rules) => {
+    const { schema, seat } = table(rules);
+    seat("Ton", "W", {
+      up: [
+        T("Pin", 1), T("Pin", 1), T("Pin", 2), T("Pin", 2),
+        T("Pin", 3), T("Pin", 3), T("Pin", 4), T("Pin", 4),
+        T("Sou", 7), T("Sou", 7), T("Sou", 9), T("Sou", 9),
+        T("Man", 6), T("Man", 6),
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    return schema;
+  };
+
+  test("七对 wins under 老武汉", () => {
+    const schema = sevenPairs("classic");
+    assert.equal(Schema.winningHand(schema, schema.Ton), true);
+  });
+
+  // Asserted against `winsByShape` rather than `winningHand`, which is the only
+  // way to see this rule at all. 七对 holds all fourteen tiles in hand, so its
+  // `down` is empty by construction and 开口 refuses it whatever the ruleset
+  // says about pairs -- a test on `winningHand` passes with the rule removed.
+  //
+  // The rule is kept even though 开口 already covers it: it states the
+  // intention, and it is what would still hold if 开口 were ever relaxed.
+  test("and is not a shape at all under 口口翻", () => {
+    const koukou = sevenPairs("koukou");
+    const classic = sevenPairs("classic");
+    assert.equal(Schema.winsByShape(classic, classic.Ton), true);
+    assert.equal(Schema.winsByShape(koukou, koukou.Ton), false);
+  });
+
+  test("and is refused a second time for never having opened", () => {
+    const schema = sevenPairs("koukou");
+    assert.equal(hasOpened(schema.Ton), false);
+    assert.equal(Schema.winningHand(schema, schema.Ton), false);
+  });
+});
+
+describe("癞子 limits", () => {
+  // A 小胡 that still clears 起胡, so the wildcard count is the only thing left
+  // that can refuse it. Two 明杠 and a 吃 are worth 5番, plus 胡牌 makes 6; the
+  // 吃 keeps it out of 碰碰胡 and the mixed suits out of 清一色, so none of the
+  // 大胡 patterns apply and the one-癞子 limit is in force.
+  //
+  // An earlier version of this built a hand that was not a winning shape at
+  // all, and "cannot win" passed for the wrong reason entirely.
+  const smallHandWith = (hand) => {
+    const { schema, seat } = table("koukou");
+    seat("Ton", "W", {
+      up: hand,
+      down: [
+        [T("Pin", 1), T("Pin", 1), T("Pin", 1), T("Pin", 1), "exposed"],
+        [T("Pin", 3), T("Pin", 3), T("Pin", 3), T("Pin", 3), "exposed"],
+        [T("Sou", 4), T("Sou", 5), T("Sou", 6)],
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.wildcard = T("dragon", "Chun");
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    return schema;
+  };
+
+  const ONE_WILDCARD = [T("Man", 5), T("Man", 5), T("Sou", 7), T("Sou", 8), T("dragon", "Chun")];
+  const TWO_WILDCARDS = [T("Man", 5), T("Man", 5), T("Sou", 7), T("dragon", "Chun"), T("dragon", "Chun")];
+
+  test("the fixture is a winning shape worth enough either way", () => {
+    for (const hand of [ONE_WILDCARD, TWO_WILDCARDS]) {
+      const schema = smallHandWith(hand);
+      assert.equal(Schema.winsByShape(schema, schema.Ton), true, "it melds");
+      const shape = Schema.handShape(schema, schema.Ton);
+      assert.ok(!shape.isPongpong && !shape.isAllSameKind, "and is only 小胡");
+      assert.ok(
+        countFan(schema, schema.Ton, shape) >= MINIMUM_FAN,
+        "and clears 起胡, so only the 癞子 rule can refuse it",
+      );
+    }
+  });
+
+  test("one 癞子 is allowed in a small hand", () => {
+    const schema = smallHandWith(ONE_WILDCARD);
+    assert.equal(Schema.winningHand(schema, schema.Ton), true);
+  });
+
+  test("a 大胡 may hold as many as it likes", () => {
+    const { schema, seat } = table("koukou");
+    seat("Ton", "W", {
+      up: [
+        T("Sou", 6), T("Sou", 6), T("Sou", 6),
+        T("dragon", "Chun"), T("dragon", "Chun"),
+      ],
+      down: [
+        [T("Pin", 1), T("Pin", 1), T("Pin", 1)],
+        [T("Pin", 3), T("Pin", 3), T("Pin", 3)],
+        [T("Sou", 4), T("Sou", 4), T("Sou", 4)],
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.wildcard = T("dragon", "Chun");
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+
+    const shape = Schema.handShape(schema, schema.Ton);
+    assert.ok(shape.isPongpong, "sanity: this is 碰碰胡, so it is 大胡");
+    assert.equal(
+      Schema.winningHand(schema, schema.Ton),
+      true,
+      "two 癞子 are fine in a big hand",
+    );
+  });
+
+  test("two are not", () => {
+    const schema = smallHandWith(TWO_WILDCARDS);
+    assert.equal(Schema.winningHand(schema, schema.Ton), false);
+  });
+
+  test("老武汉 judges the same hand by its own rule", () => {
+    // Two wildcards, opened, mixed suits -- refused there too, but for the
+    // older reason: not concealed, not one suit, not declared.
+    const { schema, seat } = table("classic");
+    seat("Ton", "W", {
+      up: TWO_WILDCARDS,
+      down: [
+        [T("Pin", 1), T("Pin", 1), T("Pin", 1), T("Pin", 1), "exposed"],
+        [T("Pin", 3), T("Pin", 3), T("Pin", 3), T("Pin", 3), "exposed"],
+        [T("Sou", 4), T("Sou", 5), T("Sou", 6)],
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.wildcard = T("dragon", "Chun");
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    assert.equal(Schema.winningHand(schema, schema.Ton), false);
+  });
+});

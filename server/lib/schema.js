@@ -1,4 +1,5 @@
 import Message from "../socket/message.js";
+import { rulesFor, DEFAULT_RULES } from "./rules.js";
 
 export const WINDS = ["Ton", "Shaa", "Pei", "Nan"];
 const DRAGONS = ["Chun", "Hatsu", "Haku"];
@@ -305,6 +306,8 @@ export default class Schema {
       host: previous.host,
       dealer: previous.dealer,
       dealerRotations: previous.dealerRotations || 0,
+      // A table does not change what it is playing between hands.
+      rules: previous.rules,
     };
     // Seats stay put from one hand to the next -- rebuild each occupied chair
     // with the same player. What moves is the deal marker below. (Reserved
@@ -358,7 +361,61 @@ export default class Schema {
     return new Schema(basis);
   }
 
+  // Does this hand win, and is this table willing to let it be declared?
+  //
+  // The two questions are separate and only the first used to exist. Under
+  // 口口翻 a winning shape is not enough: the hand must have been opened, and
+  // must be worth six 番. `winsByShape` answers the first and the ruleset
+  // answers the second, so neither has to know about the other.
+  //
+  // Everything the client offers runs through here -- `client/src/lib` is the
+  // same directory as this one -- so a rule added here reaches every button the
+  // table shows without a line of client code.
   static winningHand(schema, player, eye = null) {
+    if (!Schema.winsByShape(schema, player, eye)) return false;
+    return rulesFor(schema).mayDeclare(schema, player, Schema.handShape(schema, player), {
+      claimingDiscard: eye !== null && eye !== undefined,
+    });
+  }
+
+  // What the hand is, in the terms the rulesets price: the patterns that make it
+  // a 大胡 and the circumstances it was won in.
+  //
+  // Deliberately leaner than `handFacts`, which needs a seated position and
+  // re-asks `winningHand` to settle 无癞子 -- asking that from inside the win
+  // check would not terminate.
+  static handShape(schema, player) {
+    const isWild = (t) => schema.wildcard && eq(t, schema.wildcard);
+    const tiles = player.up.map((t) => schema.tiles[t]).filter(Boolean);
+    const downTiles = player.down
+      .flat()
+      .filter((t) => typeof t === "number")
+      .map((t) => schema.tiles[t])
+      .filter(Boolean);
+    const allTiles = [...tiles, ...downTiles];
+    const nonWild = allTiles.filter((t) => !isWild(t));
+
+    const held = [...player.up, ...player.down.flat(), ...(player.exposedWildcards || [])]
+      .filter((t) => typeof t === "number");
+
+    return {
+      isPongpong: Schema.winsByShape(schema, player, null, { pongpongOnly: true }),
+      isAllSameKind:
+        nonWild.length === 0 || nonWild.every((t) => t.suit === nonWild[0].suit),
+      isAllJiang: nonWild.every(
+        (t) => typeof t.value === "number" && [2, 5, 8].includes(t.value),
+      ),
+      isAllWinds: nonWild.every((t) => t.suit === "wind"),
+      isFinalDraw: !!schema.finalDraw,
+      isKongBloom: schema.source === "back",
+      isFourWildcards:
+        !!schema.wildcard &&
+        held.filter((t) => schema.tiles[t] && eq(schema.tiles[t], schema.wildcard)).length >= 4,
+    };
+  }
+
+  static winsByShape(schema, player, eye = null, { pongpongOnly = false } = {}) {
+    const rules = rulesFor(schema);
     const isWild = (t) => schema.wildcard && eq(t, schema.wildcard);
 
     const hand = player.up;
@@ -393,9 +450,9 @@ export default class Schema {
     // would pass both. Unreachable: `allTiles` counts the melds too, so it never
     // gets below fourteen, and only four copies of the wildcard exist.)
     const nonWildAll = allTiles.filter((t) => !isWild(t));
-    if (nonWildAll.every((t) => t.suit === "wind")) return true;
+    if (!pongpongOnly && nonWildAll.every((t) => t.suit === "wind")) return true;
 
-    if (nonWildAll.every((t) => typeof t.value === "number" && [2, 5, 8].includes(t.value))) return true;
+    if (!pongpongOnly && nonWildAll.every((t) => typeof t.value === "number" && [2, 5, 8].includes(t.value))) return true;
 
     function pongpong() {
       const downValid = player.down.every((meld) => {
@@ -408,8 +465,11 @@ export default class Schema {
     }
 
     if (pongpong()) return true;
+    // Asked only about 碰碰胡, that is the whole answer.
+    if (pongpongOnly) return false;
 
-    if (hand.length === 14) {
+    // 七对 is not a hand under 口口翻.
+    if (rules.sevenPairs && hand.length === 14) {
       if (allPairs(tiles, schema.wildcard)) {
         return true;
       }
@@ -429,13 +489,12 @@ export default class Schema {
     //
     // Counted by wildcards *held*, not wildcards leaned on: a hand can hold three
     // 南 as a plain triplet and still not claim a pair off the table.
-    const claimingDiscard = eye !== null && eye !== undefined;
-    const wildcardCount = tiles.filter(isWild).length;
-    const hasExposedWildcards = (player.exposedWildcards || []).length > 0;
-    const isAllClear = player.down.length === 0 && !claimingDiscard;
-    if (wildcardCount >= 2 && !hasExposedWildcards && !isAllClear && !allSameKind()) {
-      return false;
-    }
+    // How many 癞子 a hand may lean on is a question about whether the table
+    // will accept the hand, not about whether the tiles meld -- the two
+    // rulesets answer it very differently -- so it lives in `mayDeclare` with
+    // the rest of the permission checks. This function is now only ever asked
+    // "do these tiles make a winning hand", which is also what makes it safe
+    // for `handShape` to call.
 
     function validEye(tile) {
       if (isWild(tile)) return true;
@@ -533,6 +592,15 @@ export default class Schema {
     // reconnects to a completed hand -- or reloads one from the state file --
     // still has the breakdown to show.
     this.breakdown = basis.breakdown;
+
+    // Which ruleset this table plays by. It rides on the schema rather than
+    // being held beside it, which is what makes the rest of this cheap: the
+    // room is written to disk as the schema, `nextGame` carries it to the next
+    // hand, and the client rebuilds `new Schema(...)` from what the server
+    // sends -- so the same rules are in force on both sides with nothing sent
+    // to say so. A room saved before rulesets existed has no field here and
+    // gets the classic rules it was played under.
+    this.rules = basis.rules || DEFAULT_RULES;
 
     this.tiles = basis.tiles || shuffle([...tiles()]);
     this.walls = basis.walls || [...walls(this.tiles.length)];
@@ -1100,7 +1168,10 @@ export default class Schema {
     return new Message("win", { position, eyes, reveal: this.tiles, kong, scores: this.scores, breakdown: this.breakdown });
   }
 
-  computeRoundScore(position) {
+  // Everything true of the finished hand, read once. The rulesets disagree
+  // about what these are worth but not about what they are, so the reading
+  // lives here and the pricing lives in `rules.js`.
+  handFacts(position) {
     const winner = this[position];
     const allTiles = [...winner.up, ...winner.down.flat()]
       .filter((t) => typeof t === "number")
@@ -1212,7 +1283,11 @@ export default class Schema {
           }
         : winner;
       const noWildSchema = { ...this, wildcard: null };
-      return Schema.winningHand(noWildSchema, restored);
+      // The shape question only. Whether the table would *let* this be declared
+      // is a different matter and already settled by the time a hand is being
+      // scored -- re-asking it here would mean a 口口翻 hand that had not opened
+      // could not be 无癞子 either, which is nonsense.
+      return Schema.winsByShape(noWildSchema, restored);
     })();
     // 四癞子 -- the winning hand holds all four copies of the wildcard, wherever
     // they ended up: in hand, folded into a meld, or set aside by 亮.
@@ -1237,58 +1312,31 @@ export default class Schema {
       return Object.values(counts).filter((c) => c === 4).length;
     })();
 
-    function calcLoserScore(isLoserDealer, isLoserDiscarder, loserKongCount) {
-      let base = 1;
-      if (isLoserDealer || isDealer) base *= 2;
-      if (isLoserDiscarder) base *= 2;
-      let score = base;
-      if (isPongpong && !isAllPairs) score += 5;
-      if (isAllClear) score += 5;
-      if (isAllFromOthers) score += 5;
-      if (isAllPairs) score += 10;
-      if (isAllJiang) score += 10;
-      if (isAllWinds) score += 10;
-      if (isAllSameKind) score += 10;
-      // 海底捞 -- taken on a tile from the wall's last lap.
-      if (isFinalDraw) score += 10;
-      // 杠上开花 -- taken on the replacement tile a kong drew.
-      if (isKongBloom) score += 10;
-      if (hasNoWildcard) score *= 2;
-      for (let i = 0; i < kongCount + loserKongCount; i++) score *= 2;
-      for (let i = 0; i < pairsFourOfAKind; i++) score *= 2;
-      // 四癞子 is added on top of the finished score rather than folded into the
-      // doublings above. The 30-point cap in updateScores still applies to the
-      // total, so a big hand does not escape it by holding four wildcards.
-      if (isFourWildcards) score += 10;
-      return score;
-    }
+    return {
+      isDealer,
+      isSelfDraw,
+      isFinalDraw,
+      isKongBloom,
+      isPongpong,
+      isAllClear,
+      isAllFromOthers,
+      isAllPairs,
+      isAllJiang,
+      isAllWinds,
+      isAllSameKind,
+      hasNoWildcard,
+      isFourWildcards,
+      kongCount,
+      pairsFourOfAKind,
+    };
+  }
 
-    // The same flags again, named for the player. Built here rather than on the
-    // scoreboard because the scoreboard used to derive all of this a second time
-    // from the finished hand, and a second derivation drifts: 无癞子 went missing
-    // on claimed wins, 杠上开花 had to be added twice, the dealer's double was
-    // looked up by the wrong seat, and a chair reserved mid-hand was billed for a
-    // hand it never played. Every one of those showed a breakdown that disagreed
-    // with the totals printed underneath it, and every one was found by somebody
-    // reading the screen. Say it once, where the scoring is.
-    const lines = [{ label: "胡", value: "1" }];
-    if (isPongpong && !isAllPairs) lines.push({ label: "碰碰胡", value: "+5" });
-    if (isAllClear) lines.push({ label: "门清", value: "+5" });
-    if (isAllFromOthers) lines.push({ label: "全求人", value: "+5" });
-    if (isAllPairs) lines.push({ label: "七对", value: "+10" });
-    if (isAllJiang) lines.push({ label: "全将", value: "+10" });
-    if (isAllWinds) lines.push({ label: "全风", value: "+10" });
-    if (isAllSameKind) lines.push({ label: "清一色", value: "+10" });
-    if (isFinalDraw) lines.push({ label: "海底捞", value: "+10" });
-    if (isKongBloom) lines.push({ label: "杠上开花", value: "+10" });
-    for (let i = 0; i < kongCount; i++) lines.push({ label: "杠", value: "x2" });
-    for (let i = 0; i < pairsFourOfAKind; i++) lines.push({ label: "豪华", value: "x2" });
-    if (hasNoWildcard) lines.push({ label: "无癞子", value: "x2" });
-    // Last, so the itemised breakdown reads in the order it is scored: this +10
-    // lands on top of the doublings above, not inside them.
-    if (isFourWildcards) lines.push({ label: "四癞子", value: "+10" });
-
-    return { isSelfDraw, calcLoserScore, lines };
+  // How the hand is priced, which is the half the rulesets disagree about.
+  // Both scorers return the same shape -- `isSelfDraw`, a `calcLoserScore` and
+  // the itemised `lines` -- so everything downstream, the scoreboard included,
+  // is indifferent to which one ran.
+  computeRoundScore(position) {
+    return rulesFor(this).score(this, position, this.handFacts(position));
   }
 
   // Settles the hand and records how it was settled. The breakdown rides on the
@@ -1308,9 +1356,10 @@ export default class Schema {
         const isLoserDiscarder = isSelfDraw || wind === this.previousTurn;
         const loserKongCount = this[wind].down.filter((meld) => meld.length >= 5).length;
         const rawScore = calcLoserScore(isLoserDealer, isLoserDiscarder, loserKongCount);
-        // Nobody pays more than 30, however big the hand. The raw figure travels
-        // too, so the scoreboard can show what was earned beside what was paid.
-        const payment = Math.min(30, rawScore);
+        // Nobody pays more than the ruleset's cap, however big the hand -- 30
+        // under 老武汉, 封顶 at 2^10 under 口口翻. The raw figure travels too, so
+        // the scoreboard can show what was earned beside what was paid.
+        const payment = Math.min(rulesFor(this).cap, rawScore);
         const name = this[wind].name;
         if (!this.scores[name]) this.scores[name] = 0;
         this.scores[name] -= payment;
