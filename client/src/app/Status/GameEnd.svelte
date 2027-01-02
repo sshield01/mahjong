@@ -93,7 +93,13 @@
         {#each scoreBreakdown.losers as loser}
           <div class="result-row">
             <span>{loser.name}{#if isDealer(loser.name)}<span class="dealer">庄</span>{/if}{loser.reasons.length ? ' (' + loser.reasons.join(', ') + ')' : ''}</span>
-            <span class="negative">-{loser.payment}{loser.rawScore > 30 ? ` (${loser.rawScore})` : ''}</span>
+            <!-- The raw figure beside the payment is there to show a hand that
+                 out-scored the cap. The test for that was `> 30`, which is the
+                 老武汉 cap written in by hand: under 口口翻 the cap is 1024, so
+                 almost every hand printed its raw score, including the ones
+                 that were never capped at all -- "-1024 (1024)". Asking whether
+                 the two differ says what was meant and is right under either. -->
+            <span class="negative">-{loser.payment}{loser.rawScore !== loser.payment ? ` (${loser.rawScore})` : ''}</span>
           </div>
         {/each}
       </div>

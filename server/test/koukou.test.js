@@ -388,6 +388,30 @@ describe("paying out", () => {
     );
   });
 
+  // The scoreboard prints the raw figure beside the payment only when they
+  // differ, which is its way of showing a hand that out-scored the cap. That
+  // used to be written as `rawScore > 30` -- the 老武汉 cap by hand -- so under
+  // 口口翻 it printed on nearly every hand, including "-1024 (1024)" where
+  // nothing had been capped at all.
+  test("the raw figure differs from the payment only when the cap bit", () => {
+    const capped = openedWin("koukou");
+    const { losers } = capped.updateScores("Ton");
+    assert.equal(
+      losers[0].rawScore,
+      losers[0].payment,
+      "口口翻 applies 封顶 inside the 番 count, so nothing is clipped afterwards",
+    );
+
+    // 老武汉 caps a big hand at 30 and keeps the raw score to show for it.
+    const classic = openedWin("classic");
+    const big = classic.updateScores("Ton");
+    assert.ok(
+      big.losers[0].rawScore > big.losers[0].payment,
+      "which is the case the display is for",
+    );
+    assert.equal(big.losers[0].payment, 30);
+  });
+
   test("封顶 stops at ten 番", () => {
     const schema = openedWin("koukou");
     const { calcLoserScore } = schema.computeRoundScore("Ton");

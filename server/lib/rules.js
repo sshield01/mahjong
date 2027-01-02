@@ -222,7 +222,12 @@ function koukouScore(schema, position, facts) {
   if (facts.isFinalDraw) lines.push({ label: "海底捞", value: `${FAN.finalDraw}番` });
   if (facts.isKongBloom) lines.push({ label: "杠上开花", value: `${FAN.kongBloom}番` });
   if (facts.isFourWildcards) lines.push({ label: "四癞子", value: `${FAN.fourWildcards}番` });
-  lines.push({ label: "合计", value: `${handFan}番 (${Math.pow(2, Math.min(CAP_FAN, handFan))})` });
+  // The hand's own 番, with no figure in money beside it. It used to carry
+  // `2^番`, which read as the amount and was not: what each seat actually pays
+  // has 庄家 and 点炮/自摸 added on top, so the total said 256 directly above a
+  // payment of 1024. The payments are listed underneath and speak for
+  // themselves; this line is the hand.
+  lines.push({ label: "合计", value: `${handFan}番` });
 
   return { isSelfDraw: facts.isSelfDraw, calcLoserScore, lines };
 }
