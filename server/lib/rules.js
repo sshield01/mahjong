@@ -11,6 +11,11 @@
 // each other on several values -- it varies by platform and by table -- so the
 // ones below are the most commonly described, and correcting any of them should
 // be editing a number in this file rather than hunting through the scorer.
+//
+// Every value has since been checked against how this table actually plays,
+// including the three the sources would not settle: 庄家 (which they do not
+// mention at all), 自摸 charging every seat rather than none, and what 皮子 and
+// 红中 are worth. Two of those were wrong on the first pass and are fixed.
 
 import { eq } from "./schema.js";
 
@@ -114,8 +119,9 @@ const FAN = {
   pi: 1, // 皮子 -- a copy of the flipped indicator tile
   zhong: 1, // 红中
   discarder: 1, // 点炮 on a discard, and every seat on 自摸 -- see `calcLoserScore`
-  dealer: 1, // 庄家. The sources are silent; this mirrors the double `classic`
-  //         // has always given the dealer.
+  dealer: 1, // 庄家. The sources do not mention it; confirmed as correct for
+  //         // this table, and it mirrors the double `classic` has always
+  //         // given the dealer.
   pongpong: 2, // 碰碰胡
   oneSuit: 2, // 清一色
   allJiang: 2, // 全将
