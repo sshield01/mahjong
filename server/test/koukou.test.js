@@ -3,12 +3,13 @@
 // the rest of the suite, which runs unchanged because `classic` is the default.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import Schema from "../lib/schema.js";
+import Schema, { eq } from "../lib/schema.js";
 import {
   rulesFor,
   countFan,
   hasOpened,
-  specialTiles,
+  classify,
+  owedKongs,
   MINIMUM_FAN,
   CAP_FAN,
 } from "../lib/rules.js";
@@ -221,20 +222,13 @@ describe("counting 番", () => {
   });
 });
 
-// 皮子 is a copy of the tile that was flipped to find the 癞子; 红中 is 红中.
-// Both are 默认为杠 -- credited without needing four of them -- and the sources
-// price that at one 番 each, listed apart from the two a real kong is worth.
-describe("皮子 and 红中", () => {
-  // The flipped tile is 1筒, so the 癞子 is 2筒 and 皮子 are the other 1筒.
+// 皮 and 红中 are owed a 杠: neither may be kept, and the 杠 is what scores
+// them. The 癞子 may be konged too, but that one is a choice -- laying it down
+// spends its wildness for 2番.
+describe("癞子杠, 皮杠 and 红中杠", () => {
+  // The flipped tile is 1筒, so the 癞子 is 2筒 and 皮 are the other 1筒.
   const withIndicator = (hand, indicatorTile = T("Pin", 1)) => {
     const { schema, seat } = table("koukou");
-    const tiles = [];
-    const put = (list) =>
-      list.map((t) => {
-        if (typeof t === "string") return t;
-        tiles.push(t);
-        return tiles.length - 1;
-      });
     seat("Ton", "W", {
       up: hand,
       down: [
@@ -248,6 +242,15 @@ describe("皮子 and 红中", () => {
     schema.tiles.push(indicatorTile);
     schema.indicator = schema.tiles.length - 1;
     schema.wildcard = T("Pin", 2);
+    // A wall to draw replacements from, and enough of it that the last lap is
+    // out of sight -- `assertKongAllowed` refuses every kong once it is near.
+    schema.walls = [[], [], [], []];
+    let next = schema.tiles.length;
+    for (let i = 0; i < 40; i++) {
+      schema.tiles.push(T("Man", 1));
+      schema.walls[i % 4].push([next++]);
+    }
+    schema.roll = [1, 1, 1];
     schema.started = true;
     schema.turn = "Ton";
     schema.previousTurn = "Nan";
@@ -258,71 +261,146 @@ describe("皮子 and 红中", () => {
 
   const fanOf = (schema) =>
     countFan(schema, schema.Ton, Schema.handShape(schema, schema.Ton));
+  const indexOf = (schema, tile) =>
+    schema.Ton.up.find((i) => eq(schema.tiles[i], tile));
 
-  // Counting, asked of `specialTiles` directly. Comparing whole hands is the
-  // wrong instrument for this: an earlier version added a tile to one hand and
-  // took the difference, which changed `up` to a length that is not a winning
-  // shape at all, so the hand quietly lost 碰碰胡 and the delta came out
-  // negative.
-  test("counts copies of the flipped tile, and 红中", () => {
+  test("knows a 癞子 from a 皮 from a 红中", () => {
     const schema = withIndicator([
-      T("Pin", 1), T("Pin", 1), T("dragon", "Chun"), T("Man", 5), T("Man", 5),
+      T("Pin", 2), T("Pin", 1), T("dragon", "Chun"), T("Man", 5), T("Man", 5),
     ]);
-    assert.deepEqual(specialTiles(schema, schema.Ton), { pi: 2, zhong: 1 });
+    assert.deepEqual(
+      schema.Ton.up.map((i) => classify(schema, i)),
+      ["wildcard", "pi", "zhong", null, null],
+    );
   });
 
-  test("a 癞子 is not also counted as 红中", () => {
-    // 北 flipped makes the 癞子 红中: 中 follows 北 in the honour cycle.
+  // Both of these arise at a real table, and either would have a tile counted
+  // twice if it were classified more than once.
+  test("a 红中 that is the 癞子 is a wildcard and nothing else", () => {
+    // 中 follows 北 in the honour cycle, so a flipped 北 makes 红中 the 癞子.
     const schema = withIndicator([T("dragon", "Chun"), T("Man", 5), T("Man", 5)]);
     schema.wildcard = T("dragon", "Chun");
-    assert.deepEqual(
-      specialTiles(schema, schema.Ton),
-      { pi: 0, zhong: 0 },
-      "on this table it is a wildcard, and wildcards are scored as wildcards",
-    );
+    assert.equal(classify(schema, indexOf(schema, T("dragon", "Chun"))), "wildcard");
+    assert.deepEqual(owedKongs(schema, schema.Ton), [], "and a 癞子 is owed no 杠");
   });
 
-  test("a flipped 红中 makes its copies 皮子, counted once each", () => {
+  test("a flipped 红中 makes its copies 皮", () => {
     const schema = withIndicator(
-      [T("dragon", "Chun"), T("dragon", "Chun"), T("Man", 5), T("Man", 5)],
+      [T("dragon", "Chun"), T("Man", 5), T("Man", 5)],
       T("dragon", "Chun"),
     );
+    assert.equal(classify(schema, indexOf(schema, T("dragon", "Chun"))), "pi");
+  });
+
+  test("皮 and 红中 are owed a 杠; the 癞子 is not", () => {
+    const schema = withIndicator([
+      T("Pin", 2), T("Pin", 1), T("dragon", "Chun"), T("Man", 5), T("Man", 5),
+    ]);
     assert.deepEqual(
-      specialTiles(schema, schema.Ton),
-      { pi: 2, zhong: 0 },
-      "皮 first, so neither tile is paid for twice",
+      owedKongs(schema, schema.Ton).map((i) => classify(schema, i)).sort(),
+      ["pi", "zhong"],
     );
   });
 
-  // And that the count reaches the score. Both hands are a triplet plus the
-  // eyes, so they are the same shape and the same 硬刻 -- the only difference
-  // is which three tiles the triplet is made of.
-  test("three 皮子 are worth three 番 more than three ordinary tiles", () => {
-    const special = withIndicator([
-      T("Pin", 1), T("Pin", 1), T("Pin", 1), T("Man", 5), T("Man", 5),
-    ]);
-    const ordinary = withIndicator([
-      T("Sou", 9), T("Sou", 9), T("Sou", 9), T("Man", 5), T("Man", 5),
-    ]);
-    assert.equal(Schema.winsByShape(special, special.Ton), true, "sanity: both win");
-    assert.equal(Schema.winsByShape(ordinary, ordinary.Ton), true);
-    assert.equal(fanOf(special) - fanOf(ordinary), 3);
+  test("konging one sets it aside and replaces it, leaving the hand its size", () => {
+    const schema = withIndicator([T("Pin", 1), T("Man", 5), T("Man", 5)]);
+    const before = schema.Ton.up.length;
+    const pi = indexOf(schema, T("Pin", 1));
 
-    const labels = special.computeRoundScore("Ton").lines.map((l) => l.label);
-    assert.equal(labels.filter((l) => l === "皮子").length, 3, "itemised one by one");
+    const [message] = schema.specialKong("W", pi);
+
+    assert.equal(message.subject, "specialKong");
+    assert.deepEqual(schema.Ton.konged, [pi], "set aside, not melded");
+    assert.equal(schema.Ton.down.length, 2, "so `down` is untouched");
+    assert.ok(!schema.Ton.up.includes(pi), "gone from the hand");
+    assert.equal(
+      schema.Ton.up.length,
+      before,
+      "and replaced, which is what keeps every shape test working",
+    );
+    assert.equal(schema.source, "back", "from the back, so 杠上开花 can follow");
   });
 
-  test("and three 红中 likewise", () => {
-    const special = withIndicator([
+  test("a hand may not discard while it owes a 杠", () => {
+    const schema = withIndicator([T("Pin", 1), T("Man", 5), T("Man", 5)]);
+    assert.throws(
+      () => schema.discard("W", indexOf(schema, T("Man", 5))),
+      /must kong/,
+    );
+
+    schema.specialKong("W", indexOf(schema, T("Pin", 1)));
+    assert.doesNotThrow(
+      () => schema.discard("W", indexOf(schema, T("Man", 5))),
+      "and may once it owes none",
+    );
+  });
+
+  // A triplet of 红中 and the eyes: opened by the two 碰 already down, and
+  // worth 6番, so the only thing standing in its way is the 杠 it owes.
+  //
+  // Checked explicitly, because the obvious fixture does not test this at all:
+  // a hand that is not a winning shape is refused whatever the rule says, and
+  // an earlier version of this passed with the rule deleted.
+  test("nor be declared", () => {
+    const schema = withIndicator([
       T("dragon", "Chun"), T("dragon", "Chun"), T("dragon", "Chun"),
       T("Man", 5), T("Man", 5),
     ]);
-    const ordinary = withIndicator([
-      T("Sou", 9), T("Sou", 9), T("Sou", 9), T("Man", 5), T("Man", 5),
+    assert.equal(Schema.winsByShape(schema, schema.Ton), true, "the tiles do meld");
+    assert.ok(
+      countFan(schema, schema.Ton, Schema.handShape(schema, schema.Ton)) >= MINIMUM_FAN,
+      "and it is worth enough",
+    );
+    assert.equal(
+      Schema.winningHand(schema, schema.Ton),
+      false,
+      "胡牌时手里不能有皮子, and 红中 the same",
+    );
+  });
+
+  // The wall this fixture seeds is all 1万, so konging replaces the 皮 with a
+  // 1万 and the hand comes out a triplet of them plus the eyes. `plain` is that
+  // same finished hand reached without a 杠, so the two differ by the 杠 alone.
+  //
+  // The hand has to be 3n+2 before the 杠 as well as after -- an earlier
+  // version started from six tiles, which is no winning shape, so the
+  // comparison was between a hand that scored 碰碰胡 and one that could not.
+  test("each 杠 is worth a kong, and says which kind it was", () => {
+    const plain = withIndicator([
+      T("Man", 1), T("Man", 1), T("Man", 1), T("Man", 5), T("Man", 5),
     ]);
-    assert.equal(fanOf(special) - fanOf(ordinary), 3);
-    const labels = special.computeRoundScore("Ton").lines.map((l) => l.label);
-    assert.equal(labels.filter((l) => l === "红中").length, 3);
+    const base = fanOf(plain);
+    assert.equal(Schema.winsByShape(plain, plain.Ton), true, "sanity: it wins");
+
+    const schema = withIndicator([
+      T("Pin", 1), T("Man", 1), T("Man", 1), T("Man", 5), T("Man", 5),
+    ]);
+    schema.specialKong("W", indexOf(schema, T("Pin", 1)));
+    assert.equal(
+      Schema.winsByShape(schema, schema.Ton),
+      true,
+      "the replacement completed it",
+    );
+    // Three, not two: the 杠 is worth 2番 and the hand was completed by the
+    // tile it drew off the back, which is 杠上开花 for another. That is the
+    // rule working rather than a miscount -- a 杠 of 皮 is a real kong and
+    // carries everything one implies.
+    assert.equal(fanOf(schema) - base, 3);
+
+    const labels = schema.computeRoundScore("Ton").lines.map((l) => l.label);
+    assert.ok(labels.includes("皮杠"), "named as the kind of 杠 it was");
+    assert.ok(labels.includes("杠上开花"));
+    assert.ok(!labels.includes("皮子"), "and not also scored for being held");
+  });
+
+  test("老武汉 has none of this", () => {
+    const schema = withIndicator([T("Pin", 1), T("Man", 5), T("Man", 5)]);
+    schema.rules = "classic";
+    assert.deepEqual(schema.specialKongs("Ton"), [], "no 杠 of 癞子, 皮 or 红中");
+    assert.doesNotThrow(
+      () => schema.assertNothingOwedAKong("Ton"),
+      "and nothing is owed one",
+    );
   });
 });
 

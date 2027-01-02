@@ -1,5 +1,5 @@
 import Message from "../socket/message.js";
-import { rulesFor, DEFAULT_RULES } from "./rules.js";
+import { rulesFor, DEFAULT_RULES, classify, owedKongs } from "./rules.js";
 
 export const WINDS = ["Ton", "Shaa", "Pei", "Nan"];
 const DRAGONS = ["Chun", "Hatsu", "Haku"];
@@ -70,7 +70,26 @@ function nextTileType(tile) {
 }
 
 export function player(name) {
-  return { name, up: [], down: [], discarded: [], ready: false, exposedWildcards: [], waiting: false };
+  return {
+    name,
+    up: [],
+    down: [],
+    discarded: [],
+    ready: false,
+    exposedWildcards: [],
+    // 癞子 and 皮 set aside by 杠 under 口口翻. Not `down`, because they are not
+    // melds: a meld occupies one of the hand's four slots, and these do not.
+    //
+    // They have to go somewhere of their own for the arithmetic to survive.
+    // Every shape test in here rests on `up.length % 3 === 2`, and an ordinary
+    // kong keeps that true by taking four tiles and giving back one -- net
+    // three, a whole meld. A 杠 of three 皮 would be net two and a 杠 of one
+    // 癞子 net one, and either leaves the hand a length no winning shape can
+    // have. Setting each aside and drawing a replacement is net nothing, so the
+    // hand stays the size it was and any number of them can be konged.
+    konged: [],
+    waiting: false,
+  };
 }
 
 function tile(suit, value) {
@@ -277,7 +296,14 @@ export default class Schema {
     if (!schema.completed) {
       const down = WINDS.map((position) => schema[position])
         .filter((player) => !!player)
-        .map((player) => [...player.discarded, ...[].concat(...player.down), ...(player.exposedWildcards || [])]);
+        .map((player) => [
+          ...player.discarded,
+          ...[].concat(...player.down),
+          ...(player.exposedWildcards || []),
+          // Konged 癞子 and 皮 are laid out in front of their owner, so the
+          // table can see them as surely as any other kong.
+          ...(player.konged || []),
+        ]);
       // `player` may be a spectator with no seat -- reveal nothing of their own
       // (there is no "own hand" to show) rather than treating that as an error.
       const position = schema.seatOf(player);
@@ -1088,6 +1114,68 @@ export default class Schema {
     ];
   }
 
+  // Which tiles in hand may be konged as 癞子 or 皮. Empty under 老武汉, which
+  // has neither rule.
+  //
+  // 皮 is a copy of the flipped indicator tile. Only three are ever in play,
+  // the fourth being the indicator itself, so there is no way to hold four and
+  // make an ordinary kong of them -- which is why they need a 杠 of their own
+  // rather than simply being allowed through the existing one.
+  specialKongs(position) {
+    if (!rulesFor(this).specialKongs) return [];
+    const seat = this[position];
+    if (!seat) return [];
+    return seat.up.filter((index) => !!classify(this, index));
+  }
+
+  // 癞子杠 / 皮杠 / 红中杠. One tile at a time: it leaves the hand, a
+  // replacement comes off the back of the wall, and the hand is the size it
+  // was. Drawing from the back is what every kong does here and is what makes
+  // 杠上开花 possible on the tile that follows.
+  specialKong(player, tile) {
+    this.assertKongAllowed();
+    const position = this.playerWind(player);
+    if (position !== this.turn) {
+      throw new Error("It is not your turn.");
+    }
+    if (!this.specialKongs(position).includes(tile)) {
+      throw new Error("That tile cannot be konged.");
+    }
+    const seat = this[position];
+    seat.up.splice(seat.up.indexOf(tile), 1);
+    if (!seat.konged) seat.konged = [];
+    seat.konged.push(tile);
+
+    const [wall, stack] = this.reverseDraw();
+    this.drawn = this.walls[wall][stack].pop();
+    this.source = "back";
+    seat.up.push(this.drawn);
+
+    // Shaped like the other kongs: `reveal` is a list of [index, tile] pairs,
+    // and the replacement's own pair is added for its owner alone.
+    return [
+      new Message("specialKong", {
+        position,
+        tile,
+        wall,
+        stack,
+        reveal: [[tile, this.tiles[tile]]],
+      }),
+      [this.drawn, this.tiles[this.drawn]],
+    ];
+  }
+
+  // 皮 and 红中 may not be kept. A hand holding one cannot discard, and
+  // `mayDeclare` will not let it win either, which together make
+  // 胡牌时手里不能有皮子 true by construction rather than by a check at the end.
+  // The 癞子 is not owed a 杠: konging one is a choice.
+  assertNothingOwedAKong(position) {
+    if (!rulesFor(this).mustKong) return;
+    if (owedKongs(this, this[position]).length > 0) {
+      throw new Error("You must kong your 皮 and 红中 first.");
+    }
+  }
+
   chow(position, matching) {
     if (position === this.previousTurn) {
       throw new Error("You may not pick up your own discard.");
@@ -1430,6 +1518,7 @@ export default class Schema {
     if (this.wildcard && eq(this.tiles[tile], this.wildcard)) {
       throw new Error("Wildcard tiles cannot be discarded.");
     }
+    this.assertNothingOwedAKong(position);
     const tileIndex = this[position].up.indexOf(tile);
     if (tileIndex === -1) {
       throw new Error(`Player ${name} does not hold tile ${tile}`);

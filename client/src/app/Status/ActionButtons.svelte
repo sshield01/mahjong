@@ -64,6 +64,26 @@
         )
     ) : [];
 
+  // 癞子杠 / 皮杠 / 红中杠, which exist only under 口口翻. `specialKongs` lives
+  // on the schema, so the same method answers this on the server and here.
+  //
+  // 皮 and 红中 are owed a 杠 -- a hand holding one may neither discard nor be
+  // declared -- so those buttons say 必, rather than leaving a player to find
+  // out by having a discard refused. A 癞子 杠 is a choice: laying one down
+  // spends its wildness for 2番, which is not always what you want.
+  $: specialKongs =
+    myWind && kongsAllowed && canMeld ? $store.specialKongs(myWind) : [];
+  // 皮 and 红中 are owed one; a 癞子 is not.
+  $: mustKong = (tile) => !isWild($store.tiles[tile]);
+
+  async function specialKong(tile) {
+    try {
+      await socket.send('specialKong', { tile });
+    } catch (error) {
+      console.log(error);
+    }
+  }
+
   function wait() {
     $timer.paused = Date.now();
     if ($timer.handle) {
@@ -193,6 +213,15 @@
           杠 (<TextTile {tile} />)
         </button>
       {/each}
+
+      {#each specialKongs as tile}
+        <button
+          class="action {mustKong(tile) ? 'required' : ''}"
+          on:click={() => specialKong(tile)}
+        >
+          杠 (<TextTile {tile} />){#if mustKong(tile)}<span class="must">必</span>{/if}
+        </button>
+      {/each}
     {/if}
   </div>
 </div>
@@ -243,6 +272,22 @@
     align-items: center;
     justify-content: center;
     white-space: nowrap;
+  }
+
+  /* A 杠 that is owed rather than offered. Ringed in the same gold the
+     wildcard and the 庄 badge wear, so it reads as a standing obligation
+     rather than another thing you might do. */
+  .action.required {
+    box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.85);
+  }
+
+  .must {
+    font-size: 0.62em;
+    margin-left: 5px;
+    padding: 0 4px;
+    border-radius: 6px;
+    background: rgba(255, 215, 0, 0.3);
+    color: #6b4a00;
   }
 
   .action:hover { background-color: #ffffff; }

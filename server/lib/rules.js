@@ -48,42 +48,46 @@ export function wildcardsInHand(schema, player) {
   ).length;
 }
 
-// 皮子 and 红中, the two tiles 口口翻 pays for simply having.
+export const RED_DRAGON = { suit: "dragon", value: "Chun" };
+
+// What a tile is, for the three that 口口翻 treats specially. Each tile gets
+// exactly one answer, and the order matters in two cases that do arise at a
+// table:
 //
-// 皮子 is the tile that was flipped to find the 癞子 -- `schema.indicator` --
-// so copies of that same tile in hand are 皮. Three of them can be, the fourth
-// being the flipped one itself. 红中 is just 红中.
+//   - the 癞子 is `nextTileType(indicator)` and 中 follows 北, so when 北 is
+//     flipped the 癞子 *is* 红中. It is a wildcard then, and nothing else.
+//   - when the flipped tile is itself a 红中, its copies are 皮.
 //
-// Both are 默认为杠, "a kong by default": you are credited without needing four
-// of them. The sources price that at one 番 each and list it separately from
-// 明杠/暗杠/癞子杠 at two, so that is what is used here rather than a kong's
-// worth.
-//
-// Counted in the concealed hand, like 硬刻 and for the same reason: a tile
-// already folded into a meld has earned its 番 as that meld.
-//
-// Each tile is classified once, which matters in two cases that do arise. The
-// 癞子 is `nextTileType(indicator)`, and next after 北 is 中 -- so on a table
-// where 北 was flipped, 红中 *is* the 癞子, and is scored as one rather than
-// twice over. And if the flipped tile is itself a 红中 then those copies are
-// 皮, which is why 皮 is tested first.
-export function specialTiles(schema, player) {
-  const RED_DRAGON = { suit: "dragon", value: "Chun" };
-  const pi =
-    schema.indicator !== undefined ? schema.tiles[schema.indicator] : null;
-  let piCount = 0;
-  let zhongCount = 0;
-  for (const index of player.up) {
-    const tile = schema.tiles[index];
-    if (!tile) continue;
-    if (schema.wildcard && eq(tile, schema.wildcard)) continue;
-    if (pi && eq(tile, pi)) {
-      piCount++;
-      continue;
-    }
-    if (eq(tile, RED_DRAGON)) zhongCount++;
-  }
-  return { pi: piCount, zhong: zhongCount };
+// 皮 is a copy of the flipped indicator tile. Only three are ever in play, the
+// fourth being the indicator, which is why they can never make an ordinary
+// kong of four and need a 杠 of their own.
+export function classify(schema, index) {
+  const tile = schema.tiles[index];
+  if (!tile) return null;
+  if (schema.wildcard && eq(tile, schema.wildcard)) return "wildcard";
+  const pi = schema.indicator !== undefined ? schema.tiles[schema.indicator] : null;
+  if (pi && eq(tile, pi)) return "pi";
+  if (eq(tile, RED_DRAGON)) return "zhong";
+  return null;
+}
+
+const KONG_NAME = { wildcard: "癞子杠", pi: "皮杠", zhong: "红中杠" };
+export const kongName = (schema, index) => KONG_NAME[classify(schema, index)] || "杠";
+
+// 皮 and 红中 must be konged; the 癞子 may be. Tiles in hand that are owed a
+// 杠 -- a hand holding one may neither discard nor be declared.
+export function owedKongs(schema, player) {
+  return player.up.filter((index) => {
+    const kind = classify(schema, index);
+    return kind === "pi" || kind === "zhong";
+  });
+}
+
+// 癞子, 皮 and 红中 set aside by 杠, each worth a kong. Nothing is scored for
+// holding one instead: 皮 and 红中 may not be held at all, and a 癞子 kept in
+// hand is being used as a wildcard, which is its own reward.
+export function kongedSpecials(player) {
+  return (player.konged || []).length;
 }
 
 // 硬刻: a triplet of three identical tiles held in hand and made without leaning
@@ -116,8 +120,6 @@ const FAN = {
   chowOrPong: 1, // 吃 / 碰
   kong: 2, // 明杠 / 暗杠 / 癞子杠
   hardTriplet: 1, // 硬刻
-  pi: 1, // 皮子 -- a copy of the flipped indicator tile
-  zhong: 1, // 红中
   discarder: 1, // 点炮 on a discard, and every seat on 自摸 -- see `calcLoserScore`
   dealer: 1, // 庄家. The sources do not mention it; confirmed as correct for
   //         // this table, and it mirrors the double `classic` has always
@@ -154,8 +156,9 @@ export function countFan(schema, player, facts) {
 
   fan += hardTriplets(schema, player) * FAN.hardTriplet;
 
-  const special = specialTiles(schema, player);
-  fan += special.pi * FAN.pi + special.zhong * FAN.zhong;
+  // 皮 and 红中 are never in hand at the end -- both must be konged -- so the
+  // 番 for them is the kong's, counted here. Nothing is scored for holding one.
+  fan += kongedSpecials(player) * FAN.kong;
 
   if (facts) {
     if (facts.isPongpong) fan += FAN.pongpong;
@@ -212,9 +215,9 @@ function koukouScore(schema, position, facts) {
   }
   const hard = hardTriplets(schema, schema[position]);
   for (let i = 0; i < hard; i++) lines.push({ label: "硬刻", value: `${FAN.hardTriplet}番` });
-  const special = specialTiles(schema, schema[position]);
-  for (let i = 0; i < special.pi; i++) lines.push({ label: "皮子", value: `${FAN.pi}番` });
-  for (let i = 0; i < special.zhong; i++) lines.push({ label: "红中", value: `${FAN.zhong}番` });
+  for (const index of schema[position].konged || []) {
+    lines.push({ label: kongName(schema, index), value: `${FAN.kong}番` });
+  }
   if (facts.isPongpong) lines.push({ label: "碰碰胡", value: `${FAN.pongpong}番` });
   if (facts.isAllSameKind) lines.push({ label: "清一色", value: `${FAN.oneSuit}番` });
   if (facts.isAllJiang) lines.push({ label: "全将", value: `${FAN.allJiang}番` });
@@ -299,6 +302,9 @@ export const RULES = {
     sevenPairs: true,
     allClear: true,
     requiresOpening: false,
+    // 老武汉 has neither rule: no 杠 of 癞子 or 皮, and no obligation to.
+    specialKongs: false,
+    mustKong: false,
     cap: 30,
     score: classicScore,
     // The only thing standing between a winning shape and a win: two or more
@@ -323,13 +329,23 @@ export const RULES = {
     sevenPairs: false,
     allClear: false,
     requiresOpening: true,
+    // 癞子 and 皮 may be konged, one at a time and however many you hold, and
+    // a 皮 must be -- it may not be sitting in hand when you discard, which is
+    // what makes "no 皮子 in hand at the win" true without a check at the end.
+    specialKongs: true,
+    mustKong: true,
     cap: Math.pow(2, CAP_FAN),
     score: koukouScore,
-    // Two things, both of which a 老武汉 table would wave through: the hand
-    // must have been opened, and it must be worth six 番. No 癞子 limit -- see
-    // the note above; they are priced by 硬刻, not rationed.
-    mayDeclare: (schema, player, facts) =>
-      hasOpened(player) && countFan(schema, player, facts) >= MINIMUM_FAN,
+    // Three things, all of which a 老武汉 table would wave through. No 皮 or
+    // 红中 left in hand -- both are owed a 杠, and 胡牌时手里不能有皮子 is the
+    // rule that follows from it. The hand must have been opened. And it must be
+    // worth six 番. No 癞子 limit -- see the note above; they are priced by
+    // 硬刻, not rationed.
+    mayDeclare: (schema, player, facts) => {
+      if (owedKongs(schema, player).length > 0) return false;
+      if (!hasOpened(player)) return false;
+      return countFan(schema, player, facts) >= MINIMUM_FAN;
+    },
   },
 };
 

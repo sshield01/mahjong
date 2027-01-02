@@ -376,6 +376,27 @@ export default async function handler(
         store.set(schema);
         break;
       }
+      // 癞子杠 / 皮杠. The tile goes aside rather than into `down` -- it is not
+      // a meld and must not take a meld's place -- and a replacement comes off
+      // the back, so the hand is the size it was. Everyone pops the same stack;
+      // only its owner was told what the replacement is.
+      case "specialKong": {
+        clearPendingVotes(timer);
+        timer.set(null);
+        const { position, tile, wall, stack, reveal } = message.body;
+        for (const [index, info] of reveal) {
+          if (info) schema.tiles[index] = info;
+        }
+        const held = schema[position].up.indexOf(tile);
+        if (held !== -1) schema[position].up.splice(held, 1);
+        if (!schema[position].konged) schema[position].konged = [];
+        schema[position].konged.push(tile);
+        schema.drawn = schema.walls[wall][stack].pop();
+        schema.source = "back";
+        schema[position].up.push(schema.drawn);
+        store.set(schema);
+        break;
+      }
       case "kong": {
         // A concealed or augmented kong is taken on your own turn, after the
         // draw, so the round before it has already resolved and there should be
