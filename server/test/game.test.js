@@ -431,6 +431,87 @@ describe("what the other seats are told", () => {
   });
 });
 
+describe("choosing the rules", () => {
+  test("the host picks, and the table is told", async () => {
+    const room = uniqueRoom();
+    const a = await client();
+    const b = await client();
+    const bLog = record(b);
+    await send(a, "location", { room });
+    await send(b, "location", { room });
+    await send(a, "takeSeat", { position: "Ton", name: "Rha" });
+    await send(b, "takeSeat", { position: "Nan", name: "Rhb" });
+
+    bLog.clear();
+    await send(a, "setRules", { rules: "koukou" });
+
+    const told = await bLog.waitWhere(
+      (m) => m.subject === "rules",
+      "the rules broadcast",
+    );
+    assert.equal(told.body.rules, "koukou", "the other seat learns of it");
+  });
+
+  test("nobody but the host may", async () => {
+    const room = uniqueRoom();
+    const a = await client();
+    const b = await client();
+    await send(a, "location", { room });
+    await send(b, "location", { room });
+    await send(a, "takeSeat", { position: "Ton", name: "Rhc" });
+    await send(b, "takeSeat", { position: "Nan", name: "Rhd" });
+
+    await assert.rejects(
+      () => send(b, "setRules", { rules: "koukou" }),
+      /Only the host/,
+    );
+  });
+
+  test("and not once the deal has happened", async () => {
+    const room = uniqueRoom();
+    const { a } = await startedTable(room, ["Rhh", "Rhi"]);
+    // Refused for having started before it is refused for anything else, the
+    // same order `startGame` checks in: a hand cannot be half played under one
+    // set of rules and half under another, whoever is asking.
+    await assert.rejects(
+      () => send(a, "setRules", { rules: "koukou" }),
+      /already started/,
+    );
+  });
+
+  test("a ruleset nobody has heard of is refused", async () => {
+    const room = uniqueRoom();
+    const a = await client();
+    await send(a, "location", { room });
+    await send(a, "takeSeat", { position: "Ton", name: "Rhe" });
+    await assert.rejects(
+      () => send(a, "setRules", { rules: "hongkong" }),
+      /not a ruleset/,
+    );
+  });
+
+  test("the choice survives the deal and reaches the private view", async () => {
+    const room = uniqueRoom();
+    const a = await client();
+    const b = await client();
+    const aLog = record(a);
+    await send(a, "location", { room });
+    await send(b, "location", { room });
+    await send(a, "takeSeat", { position: "Ton", name: "Rhf" });
+    await send(b, "takeSeat", { position: "Nan", name: "Rhg" });
+    await send(a, "setRules", { rules: "koukou" });
+
+    aLog.clear();
+    await send(a, "startGame");
+    const dealt = await aLog.waitFor("start");
+    assert.equal(
+      dealt.body.rules,
+      "koukou",
+      "so the client's own Schema knows which rules its buttons obey",
+    );
+  });
+});
+
 describe("starting", () => {
   test("only the host may start, and only with enough players", async () => {
     const room = uniqueRoom();

@@ -1,4 +1,5 @@
 export { default as startGame } from "./startGame.js";
+export { default as setRules } from "./setRules.js";
 export { default as discard } from "./discard.js";
 export { default as draw } from "./draw.js";
 export { default as chow } from "./chow.js";

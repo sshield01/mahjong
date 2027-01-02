@@ -221,6 +221,15 @@ export default async function handler(
         }
         break;
       }
+      // The host changed which rules the table will play by. Arrives as a whole
+      // schema, like "start", because the ruleset rides on it -- and once the
+      // store holds it, every `winningHand` this client asks is already obeying
+      // the new rules, since the rules live in the schema the question is asked
+      // about. Nothing else has to be told.
+      case "rules": {
+        store.set(new Schema(message.body));
+        break;
+      }
       case "start": {
         // A fresh hand owes nothing to the last one. Anything still armed when
         // the next game begins can only fire into it.

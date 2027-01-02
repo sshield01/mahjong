@@ -65,7 +65,7 @@
     <DiscardInfo tile={$store.tiles[$store.discarded]} />
   {/if}
   {#if $store.wind}
-    <CurrentWind wind={$store.wind} />
+    <CurrentWind wind={$store.wind} rules={$store.rules} />
   {/if}
   <WildcardInfo />
   <ScoreBoard />

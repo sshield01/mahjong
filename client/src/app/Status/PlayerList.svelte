@@ -4,6 +4,8 @@
 
   const { socket, store, myName, absent } = context();
 
+  const RULE_NAME = { classic: '老武汉', koukou: '口口翻' };
+
   const CHARACTER = {
     Pei: '北',
     Nan: '南',
@@ -187,7 +189,10 @@
 </div>
 
 {#if room}
-  <div class="room-code">房间 {room}</div>
+  <!-- The ruleset beside the room code. Only the host can change it, so
+       everyone else needs somewhere to read it -- a table that disagrees about
+       whether 七对 is a hand finds out at the worst possible moment. -->
+  <div class="room-code">房间 {room} · {RULE_NAME[$store.rules] || RULE_NAME.classic}</div>
 {/if}
 
 {#if !pending}
