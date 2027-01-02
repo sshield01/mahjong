@@ -4,7 +4,7 @@
 
   const { socket, store, myName, absent } = context();
 
-  const RULE_NAME = { classic: '老武汉', koukou: '口口翻' };
+  const RULE_NAME = { classic: '老武汉', koukou: '口口翻', kaikou: '开口翻' };
 
   const CHARACTER = {
     Pei: '北',

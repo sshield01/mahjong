@@ -105,6 +105,107 @@ const cheapWin = (rules) => {
   return schema;
 };
 
+// 开口翻 is the same game as 口口翻 with one rule and two numbers different:
+// opening pays once however many times you did it, 四番起胡 rather than six,
+// and 七番封顶 rather than ten. Fewer 番 go round, which is why it starts and
+// caps lower -- and why it kept producing hands that could not reach 起胡, the
+// complaint that largely replaced it with 口口翻.
+describe("开口翻", () => {
+  // Three 碰 and the eyes. Opened three times, which is where the two
+  // rulesets part company.
+  const threeOpenings = (rules) => {
+    const { schema, seat } = table(rules);
+    seat("Ton", "W", {
+      up: [T("Man", 5), T("Man", 5)],
+      down: [
+        [T("Pin", 1), T("Pin", 1), T("Pin", 1)],
+        [T("Pin", 3), T("Pin", 3), T("Pin", 3)],
+        [T("Sou", 4), T("Sou", 4), T("Sou", 4)],
+      ],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    return schema;
+  };
+
+  const fanOf = (s) => countFan(s, s.Ton, Schema.handShape(s, s.Ton));
+
+  test("is a ruleset a room can be set to", () => {
+    assert.equal(rulesFor(new Schema({ rules: "kaikou" })).name, "开口翻");
+  });
+
+  test("pays for having opened, not for each time", () => {
+    const koukou = threeOpenings("koukou");
+    const kaikou = threeOpenings("kaikou");
+    // 胡 1 + 碰碰胡 2 is common to both; the 碰 are 3番 against 1番.
+    assert.equal(fanOf(koukou) - fanOf(kaikou), 2, "three openings, two 番 of difference");
+  });
+
+  test("and says so in one line rather than three", () => {
+    const labels = (s) => s.computeRoundScore("Ton").lines.map((l) => l.label);
+    assert.equal(
+      labels(threeOpenings("koukou")).filter((l) => l === "开口").length,
+      3,
+    );
+    const kaikou = labels(threeOpenings("kaikou"));
+    assert.ok(kaikou.includes("开口x3"), "one line, saying how many");
+    assert.ok(!kaikou.includes("开口"), "and not also three of them");
+  });
+
+  test("起胡 is four 番, not six", () => {
+    // 胡 1 + 开口 1 + 碰碰胡 2 = 4: enough here, short under 口口翻's six.
+    const kaikou = threeOpenings("kaikou");
+    assert.equal(fanOf(kaikou), 4);
+    assert.equal(Schema.winningHand(kaikou, kaikou.Ton), true);
+
+    const { schema, seat } = table("kaikou");
+    seat("Ton", "W", {
+      up: [
+        T("Sou", 4), T("Sou", 5), T("Sou", 6),
+        T("Sou", 7), T("Sou", 8), T("Sou", 9),
+        T("Man", 2), T("Man", 3), T("Man", 4),
+        T("Man", 5), T("Man", 5),
+      ],
+      down: [[T("Pin", 1), T("Pin", 2), T("Pin", 3)]],
+    });
+    seat("Nan", "L", { up: [] });
+    schema.started = true;
+    schema.turn = "Ton";
+    schema.previousTurn = "Nan";
+    schema.dealer = "Ton";
+    schema.source = "front";
+    // 胡 1 + 开口 1 = 2, which is short even of four.
+    assert.equal(fanOf(schema), 2);
+    assert.equal(Schema.winningHand(schema, schema.Ton), false);
+  });
+
+  test("封顶 is seven 番, not ten", () => {
+    const kaikou = threeOpenings("kaikou");
+    const { calcLoserScore } = kaikou.computeRoundScore("Ton");
+    assert.equal(calcLoserScore(true, true, 8), Math.pow(2, 7));
+
+    const koukou = threeOpenings("koukou");
+    assert.equal(
+      koukou.computeRoundScore("Ton").calcLoserScore(true, true, 8),
+      Math.pow(2, 10),
+      "where 口口翻 lets the same hand run to ten",
+    );
+  });
+
+  test("everything else is 口口翻's", () => {
+    const rules = rulesFor(new Schema({ rules: "kaikou" }));
+    assert.equal(rules.sevenPairs, false, "no 七对");
+    assert.equal(rules.allClear, false, "no 门清");
+    assert.equal(rules.requiresOpening, true);
+    assert.equal(rules.specialKongs, true, "癞子杠 and 皮杠 are here too");
+    assert.equal(rules.mustKong, true);
+  });
+});
+
 describe("choosing a ruleset", () => {
   test("classic is what a room gets when it says nothing", () => {
     assert.equal(new Schema({}).rules, "classic");

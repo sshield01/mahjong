@@ -18,7 +18,8 @@
   // sees the answer on the room line, so nobody sits down to the wrong game.
   const RULESETS = [
     { id: 'classic', label: '老武汉', note: '七对、门清，满三十封顶' },
-    { id: 'koukou', label: '口口翻', note: '要开口，六番起胡，十番封顶' },
+    { id: 'koukou', label: '口口翻', note: '口口计番，六番起胡，十番封顶' },
+    { id: 'kaikou', label: '开口翻', note: '开口计一番，四番起胡，七番封顶' },
   ];
   $: chosen = $store.rules || 'classic';
 

@@ -133,8 +133,25 @@ const FAN = {
   fourWildcards: 2, // 四癞子
 };
 
-const MINIMUM_FAN = 6; // 六番起胡
-const CAP_FAN = 10; // 十番封顶 -- 2^10 = 1024
+// The two 番 systems. They price a hand the same way and differ in one rule
+// and two numbers -- which is the difference their names describe.
+//
+// 口口翻 pays for every 口 you open: each 吃 and each 碰 is its own 番. 开口翻
+// pays for having opened at all, once, however many times you did it. Fewer 番
+// go round under 开口翻, which is why it starts lower and caps lower, and why
+// it kept producing hands that could not reach 起胡 -- the complaint that has
+// largely replaced it with 口口翻.
+//
+// Kongs are their own 番 either way; it is 吃 and 碰 that collapse.
+const KOUKOU_FAN = { minimum: 6, cap: 10, perOpening: true }; // 六番起胡, 十番封顶
+const KAIKOU_FAN = { minimum: 4, cap: 7, perOpening: false }; // 四番起胡, 七番封顶
+
+// Kept for the tests that name them, and for 口口翻, which is the ruleset they
+// were written against.
+const MINIMUM_FAN = KOUKOU_FAN.minimum;
+const CAP_FAN = KOUKOU_FAN.cap;
+
+const fanRules = (schema) => (rulesFor(schema) || {}).fan || KOUKOU_FAN;
 
 // What the hand is worth on its own, before anyone's seat is taken into
 // account. This is the figure 起胡 is measured against: your hand has to be
@@ -147,12 +164,16 @@ const CAP_FAN = 10; // 十番封顶 -- 2^10 = 1024
 export function countFan(schema, player, facts) {
   let fan = FAN.win;
 
+  let openings = 0;
   for (const meld of player.down) {
     const tiles = meld.filter((t) => typeof t === "number");
     if (tiles.length >= 4) fan += FAN.kong;
-    else if (tiles.length === 3) fan += FAN.chowOrPong;
+    else if (tiles.length === 3) openings++;
     // A two-tile group is the pair claimed to win on, and is not a meld.
   }
+  // Every 口 under 口口翻; the fact of having opened, once, under 开口翻.
+  const variant = fanRules(schema);
+  fan += (variant.perOpening ? openings : Math.min(openings, 1)) * FAN.chowOrPong;
 
   fan += hardTriplets(schema, player) * FAN.hardTriplet;
 
@@ -183,7 +204,11 @@ export function countFan(schema, player, facts) {
 // without a 癞子, which prices leaning on them instead of forbidding it, and
 // there are only four in the deck.
 
-function koukouScore(schema, position, facts) {
+// Both 番 rulesets score through this. `countFan` already knows which variant
+// the table is playing, so the only thing that differs here is the cap and how
+// the 开口 lines are itemised.
+function fanScore(schema, position, facts) {
+  const variant = fanRules(schema);
   const handFan = countFan(schema, schema[position], facts);
 
   function calcLoserScore(isLoserDealer, isLoserDiscarder, loserKongCount) {
@@ -198,10 +223,11 @@ function koukouScore(schema, position, facts) {
     if (isLoserDiscarder) fan += FAN.discarder;
     if (isLoserDealer || facts.isDealer) fan += FAN.dealer;
     fan += loserKongCount * FAN.kong;
-    return Math.pow(2, Math.min(CAP_FAN, fan));
+    return Math.pow(2, Math.min(variant.cap, fan));
   }
 
   const lines = [{ label: "胡", value: `${FAN.win}番` }];
+  let openings = 0;
   for (const meld of schema[position].down) {
     const tiles = meld.filter((t) => typeof t === "number");
     if (tiles.length >= 4) {
@@ -210,8 +236,17 @@ function koukouScore(schema, position, facts) {
         value: `${FAN.kong}番`,
       });
     } else if (tiles.length === 3) {
-      lines.push({ label: "开口", value: `${FAN.chowOrPong}番` });
+      openings++;
+      // Under 口口翻 every 口 is its own line, because every 口 is its own 番.
+      if (variant.perOpening) {
+        lines.push({ label: "开口", value: `${FAN.chowOrPong}番` });
+      }
     }
+  }
+  // Under 开口翻 there is one line however many times you opened, which is the
+  // whole difference between the two.
+  if (!variant.perOpening && openings > 0) {
+    lines.push({ label: `开口x${openings}`, value: `${FAN.chowOrPong}番` });
   }
   const hard = hardTriplets(schema, schema[position]);
   for (let i = 0; i < hard; i++) lines.push({ label: "硬刻", value: `${FAN.hardTriplet}番` });
@@ -296,6 +331,37 @@ function classicScore(schema, position, facts) {
 
 // ---------------------------------------------------------------------------
 
+// The two 番 rulesets are the same game with one rule and two numbers between
+// them, so they are built from the same description rather than written twice.
+// That is the whole reason the rules became a table: 开口翻 is nine lines.
+function fanRuleset(name, fan) {
+  return {
+    name,
+    fan,
+    sevenPairs: false,
+    allClear: false,
+    requiresOpening: true,
+    // 癞子 and 皮 may be konged, one at a time and however many you hold, and
+    // 皮 and 红中 must be -- neither may be sitting in hand when you discard or
+    // declare, which is what makes 胡牌时手里不能有皮子 true by construction.
+    specialKongs: true,
+    mustKong: true,
+    cap: Math.pow(2, fan.cap),
+    score: fanScore,
+    // Three things, all of which a 老武汉 table would wave through. No 皮 or
+    // 红中 left in hand. The hand must have been opened. And it must reach the
+    // 起胡 this variant asks for -- six 番 under 口口翻, four under 开口翻,
+    // which is lower because fewer 番 go round when openings do not each pay.
+    //
+    // No 癞子 limit in either: they are priced by 硬刻, not rationed.
+    mayDeclare: (schema, player, facts) => {
+      if (owedKongs(schema, player).length > 0) return false;
+      if (!hasOpened(player)) return false;
+      return countFan(schema, player, facts) >= fan.minimum;
+    },
+  };
+}
+
 export const RULES = {
   classic: {
     name: "老武汉",
@@ -324,29 +390,8 @@ export const RULES = {
     },
   },
 
-  koukou: {
-    name: "口口翻",
-    sevenPairs: false,
-    allClear: false,
-    requiresOpening: true,
-    // 癞子 and 皮 may be konged, one at a time and however many you hold, and
-    // a 皮 must be -- it may not be sitting in hand when you discard, which is
-    // what makes "no 皮子 in hand at the win" true without a check at the end.
-    specialKongs: true,
-    mustKong: true,
-    cap: Math.pow(2, CAP_FAN),
-    score: koukouScore,
-    // Three things, all of which a 老武汉 table would wave through. No 皮 or
-    // 红中 left in hand -- both are owed a 杠, and 胡牌时手里不能有皮子 is the
-    // rule that follows from it. The hand must have been opened. And it must be
-    // worth six 番. No 癞子 limit -- see the note above; they are priced by
-    // 硬刻, not rationed.
-    mayDeclare: (schema, player, facts) => {
-      if (owedKongs(schema, player).length > 0) return false;
-      if (!hasOpened(player)) return false;
-      return countFan(schema, player, facts) >= MINIMUM_FAN;
-    },
-  },
+  koukou: fanRuleset("口口翻", KOUKOU_FAN),
+  kaikou: fanRuleset("开口翻", KAIKOU_FAN),
 };
 
 export const DEFAULT_RULES = "classic";

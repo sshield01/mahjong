@@ -14,7 +14,7 @@
     Ton: '东',
   };
 
-  const RULE_NAME = { classic: '老武汉', koukou: '口口翻' };
+  const RULE_NAME = { classic: '老武汉', koukou: '口口翻', kaikou: '开口翻' };
 </script>
 
 <div class="wind">
